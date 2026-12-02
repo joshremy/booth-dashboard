@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Booth">
+<meta name="theme-color" content="#0b0e13">
+<title>Booth Dashboard</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="mode-operate">
+<div id="app">
+  <!-- Editor toolbar (edit mode only) -->
+  <header id="toolbar">
+    <div class="tb-scroll" id="tb-scroll">
+    <div class="tb-group">
+      <span class="brand">Booth&nbsp;Dashboard</span>
+    </div>
+    <div class="tb-group" id="add-tools">
+      <button id="btn-from-companion" class="tb-companion" title="Add buttons from Companion: search its pages, then tap or drag a button onto the canvas"><svg class="cmp-logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.4" cy="12" r="2.9" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9.5C7.9 6.3 10.3 4.9 14.3 4.9"/><path d="M7.2 11C9.1 9.9 11.2 9.6 14.3 9.6"/><path d="M7.2 13C9.1 14.1 11.2 14.4 14.3 14.4"/><path d="M6 14.5C7.9 17.7 10.3 19.1 14.3 19.1"/></g><g fill="currentColor"><path d="M13.9 3.2 16.7 4.9 13.9 6.6Z"/><path d="M13.9 7.9 16.7 9.6 13.9 11.3Z"/><path d="M13.9 12.7 16.7 14.4 13.9 16.1Z"/><path d="M13.9 17.4 16.7 19.1 13.9 20.8Z"/><circle cx="20.1" cy="4.9" r="2"/><circle cx="20.1" cy="9.6" r="2"/><circle cx="20.1" cy="14.4" r="2"/><circle cx="20.1" cy="19.1" r="2"/></g></svg>Companion<span class="material-icons tb-caret">arrow_drop_down</span></button>
+      <span class="tb-divider"></span>
+      <button data-add="button" title="Add button"><span class="material-icons">smart_button</span>Button</button>
+      <button data-add="fader" title="Add fader"><span class="material-icons">tune</span>Fader</button>
+      <button data-add="strip" title="Add channel strip: fader, meter, mute and solo"><span class="material-icons">view_week</span>Strip</button>
+      <button data-add="dial" title="Add dial"><span class="material-icons">speed</span>Dial</button>
+      <button data-add="switch" title="Add a switch: two sides, each with its own actions, showing the side a Companion variable says"><span class="material-icons">toggle_on</span>Switch</button>
+      <button data-add="meter" title="Add meter driven by a variable"><span class="material-icons">equalizer</span>Meter</button>
+      <button data-add="web" title="Add a webpage (stage display, Planning Center, a device's web page…)"><span class="material-icons">language</span>Webpage</button>
+      <button data-add="ndi" title="Add NDI video monitor"><span class="material-icons">videocam</span>NDI</button>
+      <button id="btn-camera-tools" class="tb-menu" title="Add PTZ camera controls: joystick, pan / tilt sliders, zoom and focus"><span class="material-icons">control_camera</span>Camera<span class="material-icons tb-caret">arrow_drop_down</span></button>
+      <button id="btn-tools" class="tb-menu" title="Add text, panels, images and booth tools: status board, checklist, notes"><span class="material-icons">handyman</span>Tools<span class="material-icons tb-caret">arrow_drop_down</span></button>
+    </div>
+    <div class="tb-group">
+      <button id="btn-undo" class="icon-btn" title="Undo (⌘Z)"><span class="material-icons">undo</span></button>
+      <button id="btn-redo" class="icon-btn" title="Redo (⇧⌘Z)"><span class="material-icons">redo</span></button>
+      <label class="tb-check" title="Snap widgets to the grid"><input type="checkbox" id="chk-snap"> <span class="tb-label">Snap</span></label>
+      <label class="tb-check" title="Guides: while moving or resizing, widgets snap to the canvas's edges, middle, thirds and quarters, and line up with other widgets (hold Option/Alt to move freely)"><input type="checkbox" id="chk-guides"> <span class="tb-label">Guides</span></label>
+      <label class="tb-check" title="Status bar: show where the iPad's time, date, Wi-Fi and battery sit over the dashboard (measured on the iPad in Operate mode), so you can keep widgets clear of it"><input type="checkbox" id="chk-statusbar"> <span class="tb-label">Status bar</span></label>
+    </div>
+    </div>
+    <div class="tb-group tb-pinned">
+      <span id="save-state" class="muted"></span>
+      <span class="status-dot" id="status-dot" title="Companion connection"></span>
+      <span class="tb-divider"></span>
+      <button id="btn-automation" class="ib" title="Automation: on a schedule, switch pages, show messages or lock screens"><span class="material-icons">schedule</span><span class="tb-label">Automation</span></button>
+      <button id="btn-screens" class="ib" title="Screens: every connected device and a live preview of the page each one is showing"><span class="material-icons">devices</span><span class="tb-label">Screens</span><span class="tb-count" id="screens-count" hidden></span></button>
+      <button id="btn-settings" class="ib" title="Settings (⌘,): Companion, canvas, styles, screens, inactivity screen, lock &amp; PINs, NDI, backup"><span class="material-icons">settings</span><span class="tb-label">Settings</span></button>
+      <span class="tb-divider"></span>
+      <button id="btn-operate" class="primary ib" title="Switch to Operate mode (⌘E)"><span class="material-icons">play_arrow</span><span class="tb-label">Operate</span></button>
+    </div>
+  </header>
+
+  <main id="workspace">
+    <div id="stage">
+      <div id="canvas"></div>
+    </div>
+    <aside id="sidebar">
+      <nav class="side-tabs">
+        <button data-side="inspector" class="active">Properties</button>
+        <button data-side="variables">Variables</button>
+        <button data-side="layers">Layers</button>
+      </nav>
+      <div class="side-panel" id="side-inspector"></div>
+      <div class="side-panel hidden" id="side-variables"></div>
+      <div class="side-panel hidden" id="side-layers"></div>
+    </aside>
+  </main>
+
+  <footer id="pagebar">
+    <div id="subpage-bar" class="hidden">
+      <span class="material-icons sub-arrow">subdirectory_arrow_right</span>
+      <div id="subpage-tabs"></div>
+      <button id="btn-add-subpage" class="edit-only ib" title="Add a subpage to this page"><span class="material-icons">add</span>Subpage</button>
+    </div>
+    <div class="pb-main">
+      <div id="page-tabs"></div>
+      <button id="btn-add-page" class="edit-only ib" title="Add page"><span class="material-icons">add</span>Page</button>
+    </div>
+  </footer>
+
+  <!-- Operate-mode overlays -->
+  <div id="banner" class="hidden"></div>
+  <button id="op-menu-btn" class="op-round" title="Menu"><span class="material-icons">menu</span></button>
+  <button id="op-home-btn" class="op-round hidden" title="Home page"><span class="material-icons">home</span></button>
+  <div id="op-menu" class="hidden">
+    <div class="op-menu-card">
+      <div class="op-menu-head">
+        <span class="status-dot" id="status-dot-2"></span><span id="op-status-text"></span>
+        <button id="op-close" class="icon-btn" title="Close"><span class="material-icons">close</span></button>
+      </div>
+      <section class="op-sec">
+        <div class="op-sec-title"><span class="material-icons">layers</span>Pages</div>
+        <div id="op-pages"></div>
+      </section>
+      <section class="op-sec">
+        <div class="op-sec-title"><span class="material-icons">tablet_mac</span>This screen</div>
+        <div id="op-tabpos-row">
+        <div class="op-row-label">Page tabs</div>
+        <div class="seg op-tabpos-seg" id="op-tabpos">
+          <button data-pos="bottom"><span class="material-icons">vertical_align_bottom</span>Bottom</button>
+          <button data-pos="top"><span class="material-icons">vertical_align_top</span>Top</button>
+          <button data-pos="left"><span class="material-icons">border_left</span>Left</button>
+          <button data-pos="right"><span class="material-icons">border_right</span>Right</button>
+          <button data-pos="hidden"><span class="material-icons">visibility_off</span>Off</button>
+        </div>
+        </div>
+        <div class="op-home-row">
+          <label class="op-home-toggle"><span class="switch"><input type="checkbox" id="op-home-show"><span class="switch-ui"></span></span><span>Show home button</span></label>
+          <label class="op-home-page"><span class="op-row-label">Home page</span><select id="op-home-page"></select></label>
+        </div>
+        <div class="op-idle-row" id="op-idle-row">
+          <label class="op-home-toggle"><span class="switch"><input type="checkbox" id="op-idle-on"><span class="switch-ui"></span></span><span id="op-idle-label">Dim when nobody is using it</span></label>
+        </div>
+        <div class="op-menu-actions three">
+          <button id="op-fullscreen" class="ib"><span class="material-icons">fullscreen</span>Full screen</button>
+          <button id="op-reload" class="ib"><span class="material-icons">refresh</span>Reload</button>
+          <button id="op-idle-now" class="ib" title="Dim this screen now (tap it to wake)"><span class="material-icons">bedtime</span>Dim now</button>
+        </div>
+      </section>
+      <section class="op-sec">
+        <div class="op-sec-title"><span class="material-icons">lock</span>Screen lock</div>
+        <div class="op-menu-actions">
+          <button id="op-lock" class="ib"><span class="material-icons">lock</span>Lock this screen</button>
+          <button id="op-lock-pin" class="ib"><span class="material-icons">dialpad</span><span id="op-lock-pin-label">Set lock PIN</span></button>
+        </div>
+        <p class="muted small op-lock-hint" id="op-lock-hint"></p>
+      </section>
+      <div class="op-menu-foot">
+        <button id="op-edit" class="primary ib"><span class="material-icons">edit</span>Edit dashboard</button>
+        <p class="muted small" id="op-url"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="modal-root"></div>
+<div id="toasts"></div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

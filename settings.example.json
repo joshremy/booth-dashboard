@@ -1,0 +1,11 @@
+{
+  "port": 8080,
+  "companionHost": "",
+  "companionPort": 8000,
+  "pollInterval": 300,
+  "satellitePort": 16622,
+  "ndiLibrary": "",
+  "editPin": "",
+  "remoteControl": true,
+  "lockPin": ""
+}

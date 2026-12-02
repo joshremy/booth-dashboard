@@ -1,0 +1,2340 @@
+// Properties panel for the selected widget(s), including variable-driven rules.
+import { S, bus, mutate, currentPage, findWidget, api, toast, OPS, testRule, varValue, sendAction, setPage, feedbackLoc, actionHasLoc, uid, clone, liveOp, topPages, subpagesOf, pageParent, pageLabel, pagesInOrder, movePage, setPageParent, deletePage } from './state.js';
+import { widgetsPreview } from './templates.js';
+import { TRANSITIONS, EASINGS, DEFAULT_TRANSITION, usesDirection, liftPage, playTransition } from './transitions.js';
+import { h, variablePicker, insertAtCursor, fileToDataURL, confirmDialog, choiceDialog, iconPicker, iconPreview, modal, timeField } from './ui.js';
+import { TYPES, SHAPES, FONT_NAMES, SHAPE_CSS, WIDGET_ICONS, HOLD_STYLES, previewHold, statusOf, feedbackOn, feedbackBtnLoc, switchState, PAGE_BG_DIRS } from './widgets.js';
+import { deleteSelected, duplicateSelected, zOrder, align } from './editor.js';
+import { companionBrowser } from './panels.js';
+import { SKINS, presetFor, applySkin, skinOf, pageWidgetIds, setGlassVariant, newWidgetSkin, newWidgetGlass, setNewWidgetSkin, menuSkin, menuGlass, setMenuSkin, menuSkinClasses, dressMenus } from './skins.js';
+import { previewLockScreen } from './lock.js';
+import { ptzStatus } from './ndi.js';
+
+let root;
+export function initInspector(el) {
+  root = el;
+  // every slider in this panel gets a box to type an exact value into — including ones added later
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => { queued = false; root.querySelectorAll('input[type=range]').forEach(valueBoxFor); });
+  }).observe(root, { childList: true, subtree: true });
+}
+
+// ---------------------------------------------------------------- typeable slider values
+// A small number box beside each slider, kept in step both ways: drag the slider and the box
+// follows; type a number (Enter or click away) and the slider jumps there and the setting applies.
+// Optional data attributes on the slider: data-unit (shown after the box), data-scale (the box
+// shows value × scale, e.g. ms shown as seconds), data-zero (a word shown when the value is 0, e.g. "Auto").
+const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+function valueBoxFor(r) {
+  if (r._box) return;
+  const scale = parseFloat(r.dataset.scale) || 1;
+  const unit = (r.dataset.unit || '').trim();
+  const zero = r.dataset.zero || '';
+  const step = parseFloat(r.step) || 1;
+  const dec = Math.min(3, Math.max(0, Math.ceil(-Math.log10(step * scale) - 1e-9)));
+  // shows the saved setting when the slider knows where it lives (r._get), else the slider's position
+  const current = () => (r._get ? r._get() : nativeValue.get.call(r));
+  const show = (raw) => { const v = parseFloat(raw); if (!Number.isFinite(v)) return ''; if (zero && v === 0) return ''; return String(+(v * scale).toFixed(Math.max(dec, 3))); };
+  const box = h('input', { type: 'number', class: 'val-box', step: +(step * scale).toFixed(dec) || 'any', inputmode: 'decimal', placeholder: zero, title: 'Type a value, then press Enter' });
+  const wrap = h('span', { class: 'val-wrap' }, box, unit ? h('span', { class: 'val-unit' }, unit) : null);
+  r._box = box;
+  const sync = () => { if (document.activeElement !== box) box.value = show(current()); };
+  // follow the slider when code moves it too (double-click resets, "Default" buttons…)
+  Object.defineProperty(r, 'value', { configurable: true, get() { return nativeValue.get.call(this); }, set(v) { nativeValue.set.call(this, v); sync(); } });
+  r.addEventListener('input', sync);
+  const commit = () => {
+    const txt = box.value.trim();
+    let v = txt === '' ? (zero ? 0 : NaN) : parseFloat(txt) / scale;
+    if (!Number.isFinite(v)) { box.value = show(current()); return; }
+    v = Math.min(parseFloat(r.max), Math.max(parseFloat(r.min), v)); // kept within the slider's range
+    // a typed number is used exactly, not rounded to the slider's steps
+    const stepAttr = r.getAttribute('step');
+    r.setAttribute('step', 'any');
+    nativeValue.set.call(r, String(v));
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+    if (stepAttr != null) r.setAttribute('step', stepAttr);
+    box.value = show(r._get ? r._get() : v);
+  };
+  box.addEventListener('change', commit);
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); box.blur(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); box.value = show(current()); box.blur(); }
+  });
+  box.addEventListener('focus', () => box.select());
+  // sit where the slider's value used to be shown (that text stays, hidden, for code that still writes to it)
+  const old = [...(r.parentElement?.children || [])].find((n) => n.classList.contains('slider-val'));
+  if (old) { old.style.display = 'none'; old.after(wrap); } else r.after(wrap);
+  sync();
+}
+
+// ---------------------------------------------------------------- path helpers
+const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
+function setPath(o, p, v) {
+  const ks = p.split('.');
+  let t = o;
+  for (const k of ks.slice(0, -1)) t = t[k] ??= {};
+  if (v === undefined) delete t[ks.at(-1)];
+  else t[ks.at(-1)] = v;
+}
+
+function edit(w, path, value, { rerender = false } = {}) {
+  mutate(() => setPath(findWidget(w.id), path, value), { coalesce: w.id + path, source: 'inspector' });
+  if (rerender) render();
+}
+
+// ---------------------------------------------------------------- field builders
+function field(label, ...inputs) {
+  return h('div', { class: 'field' }, h('span', {}, label), inputs.length > 1 ? h('div', { class: 'row' }, ...inputs) : inputs[0]);
+}
+function text(w, path, { placeholder = '', area = false, varBtn = true, rerender = false } = {}) {
+  const input = h(area ? 'textarea' : 'input', { placeholder, value: getPath(w, path) ?? '' });
+  if (area) input.rows = 2;
+  input.addEventListener('input', () => edit(w, path, input.value, { rerender }));
+  if (!varBtn) return input;
+  const btn = h('button', { class: 'var-btn', title: 'Insert a Companion variable', onclick: (e) => { e.preventDefault(); variablePicker(btn, (ref) => insertAtCursor(input, `$(${ref})`)); } }, '$( )');
+  return h('div', { class: 'row' }, input, btn);
+}
+function varField(w, path, placeholder = 'connection:variable') {
+  const input = h('input', { placeholder, value: getPath(w, path) ?? '' });
+  input.addEventListener('input', () => edit(w, path, input.value.trim().replace(/^\$\((.*)\)$/, '$1')));
+  const live = h('span', { class: 'var-val' });
+  const upd = () => {
+    const v = varValue(input.value.trim());
+    live.textContent = input.value.trim() ? (v == null ? 'not found' : `= ${v}`) : '';
+    live.classList.toggle('missing', v == null);
+  };
+  upd();
+  input.addEventListener('input', upd);
+  liveUpdaters.push(upd);
+  const btn = h('button', { class: 'var-btn', title: 'Pick a Companion variable', onclick: (e) => { e.preventDefault(); variablePicker(btn, (ref) => { input.value = ref; input.dispatchEvent(new Event('input')); }); } }, '$( )');
+  return h('div', { class: 'field' }, h('div', { class: 'row' }, input, btn), live);
+}
+function number(w, path, { min, max, step = 1, rerender = false, placeholder = '' } = {}) {
+  const input = h('input', { type: 'number', value: getPath(w, path) ?? '', step, placeholder });
+  if (min != null) input.min = min;
+  if (max != null) input.max = max;
+  input.addEventListener('input', () => {
+    const v = input.value === '' ? undefined : parseFloat(input.value);
+    if (v === undefined || Number.isFinite(v)) edit(w, path, v, { rerender });
+  });
+  return input;
+}
+function color(w, path, fallback) {
+  const input = h('input', { type: 'color', value: toHex(getPath(w, path) ?? fallback) });
+  input.addEventListener('input', () => edit(w, path, input.value));
+  return input;
+}
+function check(w, path, label, { rerender = false, defTrue = false } = {}) {
+  const cur = getPath(w, path);
+  const input = h('input', { type: 'checkbox', checked: cur === undefined ? defTrue : !!cur });
+  input.addEventListener('change', () => edit(w, path, input.checked, { rerender }));
+  return h('label', { class: 'inline-check' }, input, label);
+}
+function select(w, path, options, { rerender = false } = {}) {
+  const sel = h('select', {}, ...options.map(([v, l]) => h('option', { value: v }, l)));
+  sel.value = getPath(w, path) ?? options[0][0];
+  sel.addEventListener('change', () => edit(w, path, sel.value, { rerender }));
+  return sel;
+}
+function seg(w, path, options, { rerender = false } = {}) {
+  const cur = getPath(w, path) ?? options[0][0];
+  const box = h('div', { class: 'seg' });
+  for (const [v, l] of options) {
+    box.append(h('button', { class: v === cur ? 'active' : '', onclick: (e) => { e.preventDefault(); edit(w, path, v); [...box.children].forEach((b) => b.classList.remove('active')); e.currentTarget.classList.add('active'); if (rerender) render(); } }, l));
+  }
+  return box;
+}
+function range(w, path, min, max, step) {
+  const input = h('input', { type: 'range', min, max, step, value: getPath(w, path) ?? max });
+  input._get = () => getPath(findWidget(w.id) || w, path) ?? max;
+  input.addEventListener('input', () => edit(w, path, parseFloat(input.value)));
+  return input;
+}
+function toHex(c) {
+  if (!c || typeof c !== 'string') return '#000000';
+  if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+  if (/^#[0-9a-f]{3}$/i.test(c)) return '#' + [...c.slice(1)].map((x) => x + x).join('');
+  if (/^#[0-9a-f]{8}$/i.test(c)) return c.slice(0, 7); // see-through colours (e.g. Liquid Glass): show the colour itself
+  const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/i.exec(c);
+  if (m) return '#' + m.slice(1, 4).map((x) => (+x).toString(16).padStart(2, '0')).join('');
+  return '#000000';
+}
+/** A collapsible section with a clear heading; opening and closing slide smoothly. */
+function section(title, open, ...body) {
+  const key = 'insp.' + String(title).replace(/\s*\(\d+\)$/, '');
+  const saved = sessionStorage.getItem(key);
+  const isOpen = saved == null ? !!open : saved === '1';
+  const bodyEl = h('div', { class: 'insp-body' }, ...body);
+  const head = h('div', { class: 'insp-section-head', role: 'button', tabindex: 0 },
+    h('span', { class: 'insp-title' }, title),
+    h('span', { class: 'insp-head-tools' }),
+    h('span', { class: 'material-icons insp-chev' }, 'expand_more'));
+  const d = h('div', { class: 'insp-section' + (isOpen ? ' open settled' : '') }, head, h('div', { class: 'insp-collapse' }, bodyEl));
+  const setOpen = (opening) => {
+    if (opening === d.classList.contains('open')) return;
+    sessionStorage.setItem(key, opening ? '1' : '0');
+    clearTimeout(d._settle);
+    d.classList.remove('settled');
+    if (opening) {
+      d.classList.add('open');
+      d._settle = setTimeout(() => d.classList.contains('open') && d.classList.add('settled'), 320);
+    } else {
+      d.offsetHeight; // let the body clip before it starts shrinking
+      d.classList.remove('open');
+    }
+  };
+  const toggle = () => setOpen(!d.classList.contains('open'));
+  d._setOpen = setOpen;
+  head.addEventListener('click', (e) => { if (!e.target.closest('.info-btn')) toggle(); });
+  head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  return d;
+}
+
+// ---------------------------------------------------------------- ⓘ info pop-ups
+let infoPop = null;
+function closeInfo() {
+  if (!infoPop) return;
+  const p = infoPop;
+  infoPop = null;
+  p.el.classList.remove('show');
+  p.btn.classList.remove('active');
+  p.cleanup();
+  setTimeout(() => p.el.remove(), 180);
+}
+/** Small ⓘ button that shows `content` (text or nodes) in an animated pop-up. */
+export function infoButton(content) {
+  const btn = h('button', { class: 'info-btn', type: 'button', title: 'More info', 'aria-label': 'More info' }, h('span', { class: 'material-icons' }, 'info'));
+  btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (infoPop?.btn === btn) return closeInfo();
+    closeInfo();
+    const body = h('div', { class: 'info-pop-body' });
+    if (typeof content === 'string') body.textContent = content;
+    else for (const n of [].concat(content)) body.append(n.cloneNode ? n.cloneNode(true) : document.createTextNode(String(n)));
+    const el = h('div', { class: 'info-pop', role: 'tooltip' }, h('span', { class: 'info-pop-arrow' }), body);
+    document.body.append(el);
+    const r = btn.getBoundingClientRect();
+    const w = el.offsetWidth, hgt = el.offsetHeight;
+    let left = Math.min(window.innerWidth - w - 10, Math.max(10, r.left + r.width / 2 - w / 2));
+    const below = r.bottom + 10 + hgt < window.innerHeight - 8;
+    el.style.left = left + 'px';
+    el.style.top = (below ? r.bottom + 10 : r.top - 10 - hgt) + 'px';
+    el.classList.add(below ? 'below' : 'above');
+    el.querySelector('.info-pop-arrow').style.left = Math.max(12, Math.min(w - 12, r.left + r.width / 2 - left)) + 'px';
+    btn.classList.add('active');
+    const outside = (ev) => { if (!el.contains(ev.target) && ev.target !== btn && !btn.contains(ev.target)) closeInfo(); };
+    const key = (ev) => { if (ev.key === 'Escape') { ev.stopImmediatePropagation(); ev.preventDefault(); closeInfo(); } };
+    const scroller = btn.closest('.side-panel');
+    setTimeout(() => document.addEventListener('pointerdown', outside, true));
+    document.addEventListener('keydown', key, true);
+    scroller?.addEventListener('scroll', closeInfo, { once: true });
+    infoPop = { el, btn, cleanup: () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', key, true); scroller?.removeEventListener('scroll', closeInfo); } };
+    el.offsetHeight;
+    el.classList.add('show');
+  });
+  return btn;
+}
+
+/**
+ * Tidy the panel: long explanations become an ⓘ next to the setting they describe
+ * (or in the section heading when they introduce the whole section). Short tips stay visible.
+ */
+const LONG_HINT = 60;
+function tuckHints(container) {
+  for (const hint of [...container.querySelectorAll('.hint')]) {
+    if (hint.classList.contains('warn') || hint.classList.contains('keep')) continue;
+    if (hint.closest('.fb-preview, .guide, .info-pop')) continue;
+    const text = hint.textContent.trim();
+    if (text.length <= LONG_HINT) continue;
+    const btn = infoButton([...hint.childNodes]);
+    let prev = hint.previousElementSibling;
+    while (prev && (prev.classList.contains('hint') || prev.tagName === 'INPUT' && prev.type === 'file')) prev = prev.previousElementSibling;
+    let placed = false;
+    // a hint inside a field belongs to that field's label
+    const ownField = hint.parentElement?.matches('.field') ? hint.parentElement.querySelector(':scope > span') : null;
+    if (ownField && ownField !== hint) { ownField.append(btn); hint.remove(); continue; }
+    // an introduction outside any section: a small labelled ⓘ
+    if (!hint.closest('.insp-section')) {
+      hint.replaceWith(h('div', { class: 'info-line about' }, btn, h('span', {}, 'About these settings')));
+      continue;
+    }
+    if (prev) {
+      const label = prev.matches('.field') ? prev.querySelector(':scope > span') : prev.matches('label.inline-check') ? prev : null;
+      if (label) { label.append(btn); placed = true; }
+      else if (prev.matches('.row') && !prev.querySelector('.row')) { prev.append(btn); placed = true; }
+      else if (prev.matches('.seg, .choices, .chips, .grid2, .grid3, .grid4, .item-list, button, .row')) {
+        // put it on its own small line under the controls, right-aligned
+        hint.replaceWith(h('div', { class: 'info-line' }, btn));
+        continue;
+      }
+    }
+    if (!placed) {
+      const sec = hint.closest('.insp-section');
+      const tools = sec && hint.parentElement === sec.querySelector('.insp-body') && !prev ? sec.querySelector('.insp-head-tools') : null;
+      if (tools) { tools.append(btn); placed = true; }
+    }
+    if (!placed) { hint.replaceWith(h('div', { class: 'info-line' }, btn)); continue; }
+    hint.remove();
+  }
+}
+
+// ---------------------------------------------------------------- location editor
+const locCache = new Map();
+async function companionText(loc) {
+  const ref = `internal:b_text_${loc.page}_${loc.row}_${loc.col}`;
+  if (locCache.has(ref) && performance.now() - locCache.get(ref).t < 4000) return locCache.get(ref).v;
+  try {
+    const r = await api('/api/variable?ref=' + encodeURIComponent(ref));
+    const v = r.found ? r.value : null;
+    locCache.set(ref, { v, t: performance.now() });
+    return v;
+  } catch { return undefined; }
+}
+
+export function locEditor(w, path, { test = 'press' } = {}) {
+  const loc = () => getPath(findWidget(w.id) || w, path) || { page: 1, row: 0, col: 0 };
+  if (!getPath(w, path)) setPath(w, path, { page: 1, row: 0, col: 0 });
+  // a live picture of the Companion button this presses (its real look, feedbacks included)
+  const tile = h('div', { class: 'loc-tile' });
+  const where = h('div', { class: 'loc-where' });
+  const state = h('div', { class: 'loc-state muted small' });
+  const preview = h('div', { class: 'loc-preview' }, tile, h('div', { class: 'loc-info' }, where, state));
+  let fetched = null; // a picture fetched for a button the dashboard isn't watching yet
+  const draw = () => {
+    const l = loc();
+    const key = `${l.page}/${l.row}/${l.col}`;
+    const st = S.buttons[key] || (fetched?.key === key ? fetched.st : null);
+    where.innerHTML = `Companion button <b>${l.page}/${l.row}/${l.col}</b>`;
+    const text = st?.text != null ? String(st.text).replace(/\\n/g, '\n').replace(/\s*\n\s*/g, ' ').trim() : '';
+    tile.title = text;
+    if (st?.image) {
+      tile.className = 'loc-tile';
+      tile.style.background = '';
+      tile.innerHTML = '';
+      tile.append(h('img', { src: st.image, alt: text, draggable: false }));
+      state.innerHTML = '<span class="loc-live"></span>Live';
+    } else if (st && (st.color || text)) {
+      // no picture: the button's own colour and text
+      tile.className = 'loc-tile text';
+      tile.style.background = st.color || '#000';
+      tile.style.color = st.textColor || '#fff';
+      tile.textContent = text || '';
+      state.textContent = 'Live (no picture available)';
+    }
+    return !!st;
+  };
+  const refresh = async () => {
+    const l = loc();
+    const key = `${l.page}/${l.row}/${l.col}`;
+    if (draw()) return;
+    tile.className = 'loc-tile empty';
+    tile.style.background = '';
+    tile.innerHTML = '<span class="material-icons">hourglass_empty</span>';
+    state.textContent = 'Loading…';
+    try {
+      // ask Companion for this one button (scans up to it on that page)
+      const data = await api(`/api/companion/buttons?page=${l.page}&rows=${l.row + 1}&cols=${l.col + 1}`);
+      const cell = (data.cells || []).find((c) => c.row === l.row && c.col === l.col);
+      if (key !== `${loc().page}/${loc().row}/${loc().col}`) return; // moved on meanwhile
+      fetched = { key, st: cell ? { image: cell.image, text: cell.text, color: cell.color, textColor: cell.textColor } : null };
+      if (draw()) return;
+      tile.innerHTML = '<span class="material-icons">crop_square</span>';
+      state.textContent = 'Empty button';
+    } catch {
+      tile.innerHTML = '<span class="material-icons">cloud_off</span>';
+      state.textContent = 'Companion offline';
+    }
+  };
+  // keep it live while the panel shows it
+  const onButtons = (changed) => {
+    if (!preview.isConnected) { bus.off('buttons', onButtons); return; }
+    const l = loc();
+    if (!changed || `${l.page}/${l.row}/${l.col}` in changed) draw();
+  };
+  bus.on('buttons', onButtons);
+  let timer;
+  const mk = (k, label, min) => {
+    const input = h('input', { type: 'number', min, value: loc()[k] });
+    input.addEventListener('input', () => {
+      const v = parseInt(input.value, 10);
+      if (!Number.isFinite(v)) return;
+      edit(w, `${path}.${k}`, v);
+      clearTimeout(timer);
+      timer = setTimeout(refresh, 300);
+    });
+    return h('label', { class: 'field' }, h('span', {}, label), input);
+  };
+  const browse = h('button', { onclick: (e) => { e.preventDefault(); companionBrowser({ current: loc(), onPick: (l) => { edit(w, path, { page: l.page, row: l.row, col: l.col }); render(); } }); } }, 'Browse Companion…');
+  const testBtn = h('button', { title: 'Send this to Companion now', onclick: (e) => { e.preventDefault(); sendAction({ type: test, loc: loc() }).then((ok) => ok && toast(`Sent ${test} to ${loc().page}/${loc().row}/${loc().col}`)); } }, 'Test');
+  refresh();
+  return h('div', { class: 'field' },
+    h('div', { class: 'grid3' }, mk('page', 'Page', 1), mk('row', 'Row', 0), mk('col', 'Column', 0)),
+    preview,
+    h('div', { class: 'row' }, browse, testBtn));
+}
+const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------------------------------------------------------- main render
+let liveUpdaters = [];
+export function render() {
+  if (!root) return;
+  liveUpdaters = [];
+  const scroll = root.scrollTop;
+  root.innerHTML = '';
+  const sel = [...S.selection].map(findWidget).filter(Boolean);
+  closeInfo();
+  if (!sel.length) root.append(pageInspector());
+  else if (sel.length > 1) root.append(multiInspector(sel));
+  else root.append(widgetInspector(sel[0]));
+  tuckHints(root);
+  root.scrollTop = scroll;
+}
+
+/** Called on variable updates — refresh the live values / rule badges without rebuilding. */
+export function updateLive() {
+  for (const fn of liveUpdaters) fn();
+}
+
+/** Called while dragging — refresh only the X/Y/W/H inputs. */
+export function updateGeometry() {
+  const sel = [...S.selection].map(findWidget).filter(Boolean);
+  if (sel.length !== 1) return;
+  for (const k of ['x', 'y', 'w', 'h']) {
+    const inp = root.querySelector(`[data-geo=${k}]`);
+    if (inp && document.activeElement !== inp) inp.value = sel[0][k];
+  }
+}
+
+function pageInspector() {
+  const page = currentPage();
+  const name = h('input', { value: page.name });
+  name.addEventListener('input', () => mutate(() => (page.name = name.value), { coalesce: 'pname' + page.id, source: 'inspector' }));
+  const pages = S.dashboard.pages;
+  const parent = pageParent(page);
+  const kids = subpagesOf(page);
+  const sibs = parent ? subpagesOf(parent) : topPages();
+  const idx = sibs.indexOf(page);
+  // subpage of… (one level: a page with its own subpages stays top-level)
+  const under = h('select', { disabled: kids.length > 0 },
+    h('option', { value: '' }, 'Nothing — it has its own tab'),
+    ...topPages().filter((p) => p !== page).map((p) => h('option', { value: p.id }, p.name)));
+  under.value = page.parent || '';
+  under.addEventListener('change', () => setPageParent(page, under.value || null));
+  // the home page (where the home button goes)
+  const homeId = pages.some((p) => p.id === S.dashboard.homePage) ? S.dashboard.homePage : (topPages()[0] || pages[0])?.id;
+  const home = page.id === homeId
+    ? h('div', { class: 'page-home is-home' }, h('span', { class: 'material-icons' }, 'home'), 'This is the home page')
+    : h('button', { class: 'page-home', title: 'The ☰ menu’s home button goes to the home page (each screen can pick its own)', onclick: () => {
+      mutate((d) => (d.homePage = page.id), { source: 'inspector' });
+      toast(`“${pageLabel(page)}” is now the home page`);
+      render();
+    } }, h('span', { class: 'material-icons' }, 'home'), 'Make this the home page');
+  const icon = (n) => h('span', { class: 'material-icons' }, n);
+  return h('div', {},
+    h('div', { class: 'page-insp-head' }, icon('web'), h('b', {}, 'Page'), h('span', { class: 'muted' }, '· ' + pageLabel(page))),
+    h('div', { class: 'empty-insp compact' }, 'Select a widget to edit it, or add one from the toolbar.', h('br'), h('span', { class: 'small' }, 'Tip: drag on empty canvas to select several; ⌘D duplicates; arrow keys nudge (⇧ = grid step); hold ⌥ while dragging to ignore the grid.')),
+    section('This page', true,
+      field('Page name', name),
+      home,
+      field('Subpage of', under),
+      kids.length ? h('div', { class: 'hint' }, `Has ${kids.length} subpage${kids.length === 1 ? '' : 's'}: ${kids.map((k) => k.name).join(', ')}.`) : null,
+      h('div', { class: 'row' },
+        h('button', { disabled: idx <= 0, onclick: () => movePage(page, -1) }, '◀ Move left'),
+        h('button', { disabled: idx < 0 || idx === sibs.length - 1, onclick: () => movePage(page, 1) }, 'Move right ▶')),
+      !parent ? h('button', { onclick: () => document.getElementById('btn-add-subpage').click() }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'subdirectory_arrow_right'), ' Add a subpage…') : null),
+    section('Background', true, ...pageBgControls(page)),
+    transitionSection(page),
+    h('div', { class: 'page-actions' },
+      h('button', { class: 'primary save-preset', disabled: !page.widgets.length, title: page.widgets.length ? 'Saves this layout (widgets, looks and actions) so you can start new pages from it under “Add page”' : 'Add some widgets first', onclick: () => savePresetDialog(page) },
+        icon('bookmark_add'), 'Save as preset…'),
+      h('button', { class: 'danger', disabled: pages.length < 2, onclick: async () => {
+        const msg = kids.length ? `Delete page “${page.name}” and all its widgets? Its ${kids.length} subpage${kids.length === 1 ? '' : 's'} will become normal pages.` : `Delete page “${page.name}” and all its widgets?`;
+        if (!(await confirmDialog(msg, 'Delete', true))) return;
+        deletePage(page);
+      } }, icon('delete'), 'Delete page')),
+    dashboardCard(),
+  );
+}
+
+/** At the bottom of the page panel: where the settings for the whole dashboard are. */
+function dashboardCard() {
+  const go = (tab, icon, label) => h('button', { class: 'ib', onclick: () => bus.emit('settings', tab) }, h('span', { class: 'material-icons' }, icon), label);
+  return h('div', { class: 'dash-card' },
+    h('div', { class: 'dash-card-title' }, h('span', { class: 'material-icons' }, 'settings'), 'For the whole dashboard'),
+    h('div', { class: 'dash-card-sub' }, 'Styles for new widgets and for menus, the canvas size, screens, lock and more are in Settings.'),
+    h('div', { class: 'dash-card-btns' }, go('styles', 'palette', 'Styles'), go('canvas', 'aspect_ratio', 'Canvas'), go('screens', 'tablet_mac', 'Screens'), go(null, 'tune', 'All settings')));
+}
+
+/** The skin every widget added from now on starts in (one choice for the whole dashboard). Settings → Styles. */
+export function newWidgetStylePicker(rerender) {
+  const cur = newWidgetSkin();
+  const grid = h('div', { class: 'skin-grid' });
+  for (const [key, label, desc] of SKINS) {
+    grid.append(h('button', { class: 'skin-card' + (key === cur ? ' active' : ''), title: desc, onclick: () => { setNewWidgetSkin(key, newWidgetGlass()); rerender(); } },
+      skinPreview(key),
+      h('b', {}, key === cur ? h('span', { class: 'material-icons' }, 'check_circle') : null, label)));
+  }
+  let kind = null;
+  if (cur === 'glass') {
+    const g = newWidgetGlass();
+    const box = h('div', { class: 'seg' });
+    for (const [k, l] of [['regular', 'Regular'], ['clear', 'Clear']]) box.append(h('button', { class: k === g ? 'active' : '', onclick: (e) => { e.preventDefault(); setNewWidgetSkin('glass', k); rerender(); } }, l));
+    kind = field('Glass', box);
+  }
+  return h('div', { class: 'style-picker' }, grid, kind,
+    h('div', { class: 'hint keep' }, 'Every widget you add from now on, on any page, starts in this skin, and it’s the style picked for you when you add a page from a layout or preset. Widgets already on your pages keep their look (restyle them from their own Widget Style Skin, or with “Use a skin on the whole page…”), and duplicated or pasted widgets keep the look they were copied with.'));
+}
+
+// ---------------------------------------------------------------- menus & pop-ups style
+/** The skin Operate mode's own menus and pop-ups wear on every screen (one choice for the whole dashboard). Settings → Styles. */
+export function menuStylePicker(rerender) {
+  const cur = menuSkin(), g = menuGlass();
+  const grid = h('div', { class: 'skin-grid' });
+  for (const [key, label, desc] of SKINS) {
+    const pick = () => { setMenuSkin(key, g); rerender(); };
+    grid.append(h('div', { class: 'skin-card' + (key === cur ? ' active' : ''), role: 'button', tabindex: 0, title: desc, onclick: pick,
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } } },
+      menuSkinPreview(key, key === 'glass' ? g : 'regular'),
+      h('b', {}, key === cur ? h('span', { class: 'material-icons' }, 'check_circle') : null, label)));
+  }
+  let kind = null;
+  if (cur === 'glass') {
+    const box = h('div', { class: 'seg' });
+    for (const [k, l] of [['regular', 'Regular'], ['clear', 'Clear']]) box.append(h('button', { class: k === g ? 'active' : '', onclick: (e) => { e.preventDefault(); setMenuSkin('glass', k); rerender(); } }, l));
+    kind = field('Glass', box);
+  }
+  const icon = (n) => h('span', { class: 'material-icons' }, n);
+  const tries = h('div', { class: 'ms-try' },
+    h('button', { class: 'ib', title: 'Show a button’s “Are you sure?” pop-up in this style', onclick: () => previewMenuPopup('safety') }, icon('verified_user'), 'Safety pop-up'),
+    h('button', { class: 'ib', title: 'Show an option pop-up in this style', onclick: () => previewMenuPopup('options') }, icon('view_agenda'), 'Options'),
+    h('button', { class: 'ib', title: 'Show the lock screen in this style (nothing gets locked: type any PIN to close it)', onclick: () => previewLockScreen(menuSkinClasses()) }, icon('lock'), 'Lock screen'));
+  return h('div', { class: 'style-picker' }, grid, kind, field('Preview', tries),
+    h('div', { class: 'hint keep' }, 'Dresses Operate mode’s own controls on every screen in a skin: the ☰ and home buttons, the ☰ menu, the page tabs, the “Are you sure?” and option pop-ups, the lock screen and its keypad, the inactivity screen, and messages. Simple is the standard look. Your widgets keep their own style. In Edit mode you’ll see it on the ☰ button at the canvas’s top-right corner.'));
+}
+/** A miniature "Are you sure?" pop-up and ☰ button in a menu skin, over a colourful page. */
+function menuSkinPreview(key, glass) {
+  const prev = h('div', { class: 'ms-prev', 'aria-hidden': 'true' },
+    h('div', { class: 'ms-stage' },
+      h('div', { class: 'ms-dim' }),
+      h('div', { class: 'modal confirm' },
+        h('div', { class: 'modal-body' }, 'Run “Walk-in”?'),
+        h('div', { class: 'modal-foot' }, h('button', { tabindex: -1 }, 'Cancel'), h('button', { class: 'primary', tabindex: -1 }, 'Run'))),
+      h('span', { class: 'op-round' }, h('span', { class: 'material-icons' }, 'menu'))));
+  dressMenus(prev, key, glass);
+  return prev;
+}
+/** Show a sample pop-up in the menus' skin (here in Edit mode, where pop-ups otherwise keep the standard look). */
+async function previewMenuPopup(kind) {
+  // the sample goes in its own holder, dressed in the style, so only it wears it (not the Settings window
+  // or anything else open underneath)
+  const holder = h('div', { class: 'ms-pop-holder' });
+  dressMenus(holder);
+  document.getElementById('modal-root').append(holder);
+  try {
+    if (kind === 'safety') await confirmDialog('Run “Walk-in Loop”?', 'Run', false, { root: holder });
+    else await choiceDialog('Which service is starting?', [
+      { label: '9:00 Service', color: '#2563eb' }, { label: '10:30 Service', color: '#16a34a' },
+      { label: 'Rehearsal', color: '#9333ea' }, { label: 'Off' }], { root: holder });
+  } finally { holder.remove(); }
+}
+
+// ---------------------------------------------------------------- page transition
+/** How this page animates in when a screen switches to it (Operate mode). */
+function transitionSection(page) {
+  const t = { ...DEFAULT_TRANSITION, ...(page.transition || {}) };
+  if (!TRANSITIONS.some(([v]) => v === t.type)) t.type = 'fade';
+  const setT = (patch, rerender = true) => {
+    mutate(() => { const p = S.dashboard.pages.find((x) => x.id === page.id); p.transition = { ...DEFAULT_TRANSITION, ...(p.transition || {}), ...patch }; }, { coalesce: 'tr' + page.id + Object.keys(patch).join(), source: 'inspector' });
+    if (rerender) render();
+  };
+  const preview = () => {
+    const canvas = document.getElementById('canvas');
+    const cfg = { ...DEFAULT_TRANSITION, ...(S.dashboard.pages.find((x) => x.id === page.id).transition || {}) };
+    if (cfg.type === 'none') return toast('No transition — the page just appears');
+    playTransition(canvas, liftPage(canvas, true), cfg, 1);
+  };
+  const cards = h('div', { class: 'tr-cards' });
+  for (const [v, label, icon] of TRANSITIONS) {
+    cards.append(h('button', { class: 'tr-card' + (t.type === v ? ' active' : ''), onclick: () => { setT({ type: v }); if (v !== 'none') setTimeout(preview, 60); } },
+      h('span', { class: 'material-icons' }, icon), label));
+  }
+  const body = [cards];
+  if (t.type !== 'none') {
+    const speed = h('input', { type: 'range', min: 150, max: 1200, step: 10, value: t.duration, 'data-unit': 's', 'data-scale': 0.001 }); // stored in ms, typed in seconds
+    speed._get = () => ({ ...DEFAULT_TRANSITION, ...(S.dashboard.pages.find((x) => x.id === page.id)?.transition || {}) }).duration;
+    const sv = h('span', { class: 'slider-val' }, `${(t.duration / 1000).toFixed(2)} s`);
+    speed.addEventListener('input', () => { sv.textContent = `${(speed.value / 1000).toFixed(2)} s`; setT({ duration: +speed.value }, false); });
+    speed.addEventListener('change', preview);
+    body.push(h('div', { class: 'field' }, h('span', {}, 'Speed'), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fast'), speed, h('span', { class: 'small muted' }, 'Slow'), sv)));
+    if (usesDirection(t.type)) {
+      const dirs = h('div', { class: 'seg' });
+      for (const [v, l, icon] of [['auto', 'Auto', 'auto_mode'], ['left', '', 'west'], ['right', '', 'east'], ['up', '', 'north'], ['down', '', 'south']]) {
+        dirs.append(h('button', { class: t.direction === v ? 'active' : '', title: v === 'auto' ? 'Follow the page order: forward comes from the right, back from the left' : `Moves ${v}`, onclick: () => { setT({ direction: v }); setTimeout(preview, 60); } },
+          h('span', { class: 'material-icons', style: { fontSize: '18px', verticalAlign: '-4px' } }, icon), l ? ' ' + l : ''));
+      }
+      body.push(field('Direction', dirs));
+    }
+    const feel = h('div', { class: 'seg' });
+    for (const [v, [l]] of Object.entries(EASINGS)) feel.append(h('button', { class: t.easing === v ? 'active' : '', onclick: () => { setT({ easing: v }); setTimeout(preview, 60); } }, l));
+    body.push(field('Feel', feel));
+  }
+  body.push(h('div', { class: 'row' },
+    h('button', { onclick: preview }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'play_arrow'), ' Preview'),
+    h('button', { title: 'Give every page this same transition', onclick: () => {
+      const cfg = { ...DEFAULT_TRANSITION, ...(S.dashboard.pages.find((x) => x.id === page.id).transition || {}) };
+      mutate((d) => { for (const p of d.pages) p.transition = { ...cfg }; }, { source: 'inspector' });
+      toast('Every page now uses this transition');
+    } }, 'Use on all pages')));
+  body.push(h('div', { class: 'hint' }, 'Plays when a screen in Operate mode switches to this page — by tab, subpage, a “Go to page” button or Automation.'));
+  return section('Page transition', true, ...body);
+}
+
+/** Save the current page's layout so new pages can start from it. */
+export function savePresetDialog(page) {
+  const c = S.dashboard.canvas;
+  const presets = () => S.dashboard.presets || [];
+  const match = () => presets().find((p) => p.name.trim().toLowerCase() === name.value.trim().toLowerCase());
+  const name = h('input', { value: page.name });
+  const desc = h('input', { placeholder: 'Optional, e.g. “Sunday service audio”', value: match()?.desc || '' });
+  const note = h('div', { class: 'hint' });
+  const update = () => {
+    const m = match();
+    note.textContent = m ? `You already have a preset called “${m.name}”. Saving will replace it.` : 'It will be listed under “Your presets” when anyone adds a page, on any device.';
+    note.classList.toggle('warn', !!m);
+  };
+  name.addEventListener('input', update);
+  update();
+  modal({
+    title: 'Save page as preset',
+    body: h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+      h('div', { class: 'tpl-thumb preset-save-thumb', html: widgetsPreview(page.widgets, c.width, c.height, page.background || c.background) }),
+      h('label', { class: 'field' }, h('span', {}, 'Preset name'), name),
+      h('label', { class: 'field' }, h('span', {}, 'Description'), desc),
+      note),
+    buttons: [
+      { label: 'Cancel' },
+      { label: 'Save preset', cls: 'primary', onClick: () => {
+        const n = name.value.trim();
+        if (!n) { name.focus(); return false; }
+        const old = match();
+        const preset = { id: old?.id || uid('t'), name: n, desc: desc.value.trim() || old?.desc || '', created: Date.now(), canvas: { width: c.width, height: c.height }, widgets: clone(page.widgets) };
+        for (const k of ['background', 'bgMode', 'bg2', 'bg3', 'bgSpeed', 'bgAngle']) if (page[k] !== undefined) preset[k] = page[k];
+        mutate((d) => {
+          d.presets ||= [];
+          const i = d.presets.findIndex((p) => p.id === preset.id);
+          if (i >= 0) d.presets[i] = preset; else d.presets.push(preset);
+        }, { render: false });
+        toast(old ? `Updated the preset “${n}”` : `Saved “${n}” — pick it under Add page`);
+      } },
+    ],
+  });
+  setTimeout(() => { name.focus(); name.select(); }, 30);
+}
+
+// ---------------------------------------------------------------- Style presets (skins)
+/** A little swatch of how a preset looks: a key, a fader, a knob and a meter. */
+export function skinPreview(key) {
+  const panel = presetFor(key, 'fader').style, btn = presetFor(key, 'button').style, dial = presetFor(key, 'dial').style, meter = presetFor(key, 'meter').style;
+  const bg = (st) => (st.bgNone ? 'transparent' : st.gradient && st.bg2 ? `linear-gradient(180deg, ${st.bg}, ${st.bg2})` : st.bg);
+  const glow = key === 'neon' ? (c) => `0 0 8px ${c}` : () => 'none';
+  const glass = key === 'glass';
+  const behind = glass ? 'radial-gradient(circle at 15% 30%, #f472b6 0 18%, transparent 40%), radial-gradient(circle at 80% 20%, #facc15 0 16%, transparent 38%), radial-gradient(circle at 60% 95%, #38bdf8 0 22%, transparent 45%), linear-gradient(135deg, #6d28d9, #0f766e)' : '';
+  return h('div', { class: 'skin-prev' + (glass ? ' sp-glass' : ''), style: { background: glass ? (panel.bgNone ? behind : `linear-gradient(180deg, ${panel.bg}, ${panel.bg2}), ${behind}`) : bg(panel), border: `1px solid ${panel.border}`, boxShadow: key === 'neon' ? `inset 0 0 14px -4px ${panel.border}` : glass ? 'inset 0 1px 0 rgba(255,255,255,.7)' : 'none', color: panel.fg } },
+    h('span', { class: 'sp-btn', style: glass
+      ? { background: 'rgba(255,255,255,.1)', color: btn.fg, border: '0', borderRadius: '999px', WebkitBackdropFilter: 'blur(5px) saturate(1.9) brightness(1.08)', backdropFilter: 'blur(5px) saturate(1.9) brightness(1.08)',
+        boxShadow: 'inset 1px 1.5px 0 -.5px rgba(255,255,255,.9), inset -1px -1.5px 0 -.5px rgba(255,255,255,.5), inset 0 0 0 .5px rgba(255,255,255,.3), 0 3px 8px rgba(0,0,0,.25)', textShadow: '0 1px 2px rgba(0,0,0,.3)' }
+      : { background: bg(btn), color: btn.fg, border: `${Math.min(2, btn.borderWidth || 0)}px solid ${btn.border}`, borderRadius: Math.min(8, btn.radius ?? 8) + 'px', boxShadow: key === 'analog' ? 'inset 0 2px 0 rgba(255,255,255,.6), inset 0 -3px 0 rgba(0,0,0,.25)' : glow(btn.border), textShadow: key === 'neon' ? `0 0 6px ${btn.fg}` : 'none' } }, 'ON'),
+    h('span', { class: 'sp-fader' },
+      h('i', { style: { background: key === 'analog' ? '#000' : panel.track } }),
+      h('b', { style: { background: panel.thumb, boxShadow: key === 'neon' ? `0 0 8px ${panel.thumb}` : '0 2px 3px rgba(0,0,0,.5)', borderRadius: glass ? '999px' : '2px' } })),
+    h('span', { class: 'sp-knob', style: {
+      background: key === 'analog' ? `radial-gradient(circle at 40% 32%, rgba(255,255,255,.4), transparent 50%), ${dial.thumb}` : glass ? 'linear-gradient(180deg, rgba(255,255,255,.5), rgba(255,255,255,.1))' : 'transparent',
+      border: key === 'analog' ? '4px solid #161719' : glass ? '1px solid rgba(255,255,255,.7)' : `3px solid ${dial.fill}`,
+      boxShadow: glow(dial.fill), '--ptr': key === 'analog' ? '#f3ecd9' : dial.thumb } }),
+    h('span', { class: 'sp-meter', style: { background: meter.track } }, h('i', { style: { background: meter.fill, boxShadow: glow(meter.fill),
+      WebkitMaskImage: key === 'analog' || key === 'neon' ? 'repeating-linear-gradient(to top, #000 0 3px, transparent 3px 5px)' : 'none' } })));
+}
+/** Pick a preset for these widgets; 'all' adds a button to restyle the whole page. */
+function skinSection(ws, title) {
+  const ids = ws.map((w) => w.id);
+  const cur = new Set(ws.map(skinOf));
+  const grid = h('div', { class: 'skin-grid' });
+  for (const [key, label, desc] of SKINS) {
+    grid.append(h('button', { class: 'skin-card' + (cur.size === 1 && cur.has(key) ? ' active' : ''), title: desc, onclick: () => { applySkin(ids, key); render(); } },
+      skinPreview(key),
+      h('b', {}, cur.size === 1 && cur.has(key) ? h('span', { class: 'material-icons' }, 'check_circle') : null, label)));
+  }
+  const pageIds = pageWidgetIds();
+  // Liquid Glass: Apple's two kinds of glass
+  let glassKind = null;
+  const glassy = ws.filter((w) => !['label', 'ndi', 'web', 'image'].includes(w.type));
+  if (cur.size === 1 && cur.has('glass') && glassy.length) {
+    const kinds = new Set(glassy.map((w) => (w.glass === 'clear' ? 'clear' : 'regular')));
+    const box = h('div', { class: 'seg' });
+    for (const [k, l] of [['regular', 'Regular'], ['clear', 'Clear']]) {
+      box.append(h('button', { class: kinds.size === 1 && kinds.has(k) ? 'active' : '', onclick: (e) => { e.preventDefault(); setGlassVariant(glassy.map((w) => w.id), k); render(); } }, l));
+    }
+    glassKind = h('div', {}, field('Glass', box),
+      h('div', { class: 'hint' }, 'Regular is frosted, so text stays easy to read over anything. Clear is barely frosted, for widgets over a picture, video or a lively background; keep its text bold and bright.'));
+  }
+  // shortcut: make this skin the one new widgets start in
+  let forNew = null;
+  if (cur.size === 1) {
+    const only = [...cur][0];
+    const kinds = new Set(glassy.map((w) => (w.glass === 'clear' ? 'clear' : 'regular')));
+    const g = only === 'glass' && kinds.size === 1 ? [...kinds][0] : 'regular';
+    const name = SKINS.find((x) => x[0] === only)[1] + (only === 'glass' && g === 'clear' ? ' (Clear)' : '');
+    forNew = only === newWidgetSkin() && (only !== 'glass' || g === newWidgetGlass())
+      ? h('div', { class: 'skin-new-note' }, h('span', { class: 'material-icons' }, 'star'), `New widgets start in ${name}.`)
+      : h('button', { class: 'skin-all skin-new-btn', title: 'Every widget you add from now on starts in this skin. Change it any time in Settings → Styles.', onclick: () => { setNewWidgetSkin(only, g); render(); toast(`New widgets will start in ${name}`); } },
+        h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'star_outline'), ` Use ${name} for new widgets`);
+  }
+  const body = [
+    grid,
+    glassKind,
+    forNew,
+    h('div', { class: 'hint' }, ws.length > 1
+      ? `Restyles all ${ws.length} selected widgets at once. Their colours, shape, border and typeface change; text, icons and pictures stay. Undo (⌘Z) puts them back.`
+      : 'Restyles this widget’s colours, shape, border and typeface; its text, icon and picture stay. Fine-tune anything in Widget Style just below. To restyle several at once, drag a box around them on the canvas.'),
+    pageIds.length > ws.length ? h('button', { class: 'skin-all', title: 'Choose a skin for every widget on this page', onclick: async () => {
+      const pick = await pickSkin(`Restyle all ${pageIds.length} widgets on this page`);
+      if (pick) { applySkin(pageIds, pick); render(); toast(`Applied ${SKINS.find((x) => x[0] === pick)[1]} to the whole page`); }
+    } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'select_all'), ' Use a skin on the whole page…') : null,
+  ];
+  return section(title, true, ...body);
+}
+function pickSkin(title) {
+  return new Promise((resolve) => {
+    let chosen = null;
+    const grid = h('div', { class: 'skin-grid' });
+    let m;
+    for (const [key, label, desc] of SKINS) grid.append(h('button', { class: 'skin-card', title: desc, onclick: () => { chosen = key; m?.close?.(); } }, skinPreview(key), h('b', {}, label), h('span', { class: 'small muted' }, desc)));
+    m = modal({ title, body: h('div', {}, grid, h('div', { class: 'hint keep', style: { marginTop: '10px' } }, 'Undo (⌘Z) puts everything back.')), buttons: [{ label: 'Cancel' }], onClose: () => resolve(chosen) });
+  });
+}
+
+function multiInspector(sel) {
+  const a = (k, l, t) => h('button', { title: t, onclick: () => align(k) }, l);
+  return h('div', {},
+    h('p', { class: 'muted' }, `${sel.length} widgets selected`),
+    section('Arrange', true,
+      h('div', { class: 'align-bar' }, a('left', '⇤', 'Align left'), a('hcenter', '↔', 'Align centers horizontally'), a('right', '⇥', 'Align right'), a('top', '⤒', 'Align top'), a('vcenter', '↕', 'Align middles'), a('bottom', '⤓', 'Align bottom')),
+      h('div', { class: 'grid3' }, a('dist-h', 'Space H', 'Distribute horizontally'), a('dist-v', 'Space V', 'Distribute vertically'), a('same-size', 'Same size', 'Make all the size of the first selected')),
+      h('div', { class: 'grid2' }, h('button', { onclick: () => zOrder('front') }, 'Bring to front'), h('button', { onclick: () => zOrder('back') }, 'Send to back')),
+      h('div', { class: 'grid2' }, h('button', { onclick: duplicateSelected }, 'Duplicate'), h('button', { class: 'danger', onclick: deleteSelected }, 'Delete'))),
+    skinSection(sel, 'Widget Style Skin (all selected)'),
+    section('Quick style (all selected)', true,
+      quickStyle(sel, 'style.bg', 'Background'),
+      quickStyle(sel, 'style.fg', 'Text color')),
+  );
+}
+function quickStyle(sel, path, label) {
+  const input = h('input', { type: 'color', value: toHex(getPath(sel[0], path)) });
+  input.addEventListener('input', () => mutate(() => sel.forEach((w) => { setPath(findWidget(w.id), path, input.value); if (path === 'style.bg') findWidget(w.id).style.gradient = false; }), { coalesce: 'multi' + path, source: 'inspector' }));
+  return field(label, input);
+}
+
+const TABS = [
+  ['look', 'Appearance', 'Text, icon, shape, colours and image'],
+  ['function', 'Function', 'What it does'],
+  ['feedback', 'Feedback', 'Companion look and variable rules'],
+  ['layout', 'Layout', 'Position, size and layer'],
+];
+
+function widgetInspector(w) {
+  const t = w.type;
+  const header = h('div', { class: 'insp-head' },
+    h('div', { class: 'insp-title' }, h('span', { class: 'material-icons type-ico' }, WIDGET_ICONS[t]), h('b', {}, TYPES[t]), w.name ? h('span', { class: 'muted small' }, ' · ' + w.name) : null),
+    h('button', { title: 'Duplicate (⌘D)', onclick: duplicateSelected }, '⧉'),
+    h('button', { class: 'danger', title: 'Delete', onclick: deleteSelected }, '🗑'));
+
+  // what each tab holds for this widget type
+  const tabs = {
+    look: t === 'image'
+      ? [skinSection([w], 'Widget Style Skin'), styleSection(w), imageSection(w), textSection(w)]
+      : [skinSection([w], 'Widget Style Skin'), styleSection(w), textSection(w), t === 'button' ? iconSection(w) : null, t === 'strip' ? stripNameSection(w) : null, t === 'strip' ? stripButtonLooks(w) : null, imageSection(w)],
+    function: [
+      t === 'ndi' ? ndiSection(w) : null,
+      t === 'joystick' || t === 'zoom' ? ptzSection(w) : null,
+      ...(t === 'button' ? buttonFunction(w) : []),
+      t === 'ndi' ? actionSection(w) : null,
+      t === 'switch' ? switchSection(w) : null,
+      t === 'switch' ? actionSection(w, { path: 'onActions', title: 'When switched ON', empty: 'Nothing happens when switched on yet.', hint: 'Runs top to bottom when someone flips the switch to its ON side — e.g. press a Companion button or set a variable.' }) : null,
+      t === 'switch' ? actionSection(w, { path: 'offActions', title: 'When switched OFF', empty: 'Nothing happens when switched off yet.', hint: 'Runs top to bottom when someone flips the switch to its OFF side.' }) : null,
+      // channel strip: the fader (with its summary) first, then meter / mute / solo
+      t === 'fader' || t === 'dial' || t === 'strip' ? controlSection(w) : null,
+      t === 'strip' ? stripSection(w) : null,
+      t === 'meter' ? meterSection(w) : null,
+      t === 'status' ? statusSection(w) : null,
+      t === 'checklist' ? checklistSection(w) : null,
+      t === 'web' ? webSection(w) : null,
+    ],
+    feedback: [t === 'button' || t === 'fader' || t === 'dial' || t === 'ndi' ? companionSection(w) : null, rulesSection(w)],
+    layout: [layoutSection(w)],
+  };
+  for (const k in tabs) tabs[k] = tabs[k].filter(Boolean);
+  const avail = TABS.filter(([k]) => tabs[k].length);
+  let cur = sessionStorage.getItem('insp.tab') || 'look';
+  if (cur === 'content' || cur === 'style') cur = 'look'; // these two tabs were merged
+  if (!tabs[cur]?.length) cur = avail[0][0];
+
+  const bar = h('div', { class: 'insp-tabs' });
+  const pane = h('div', { class: 'insp-pane' }, ...tabs[cur]);
+  for (const [k, label, tip] of avail) {
+    const badge = k === 'feedback' && (w.rules?.length || (w.companion?.mode && w.companion.mode !== 'off'))
+      ? h('span', { class: 'tab-dot' }) : k === 'function' && (w.actions?.length) ? h('span', { class: 'tab-count' }, String(w.actions.length)) : null;
+    bar.append(h('button', { class: k === cur ? 'active' : '', title: tip, onclick: () => { sessionStorage.setItem('insp.tab', k); render(); root.scrollTop = 0; } }, label, badge));
+  }
+  // Expand all / Collapse all for this tab
+  const secs = () => [...pane.querySelectorAll(':scope > .insp-section, :scope > div > .insp-section')];
+  const all = (open) => {
+    const list = secs().filter((x) => x.classList.contains('open') !== open);
+    // a short ripple from top to bottom reads smoother than everything jumping at once
+    list.forEach((x, i) => setTimeout(() => x._setOpen?.(open), i * 45));
+  };
+  const tools = secs().length > 1 ? h('div', { class: 'insp-all' },
+    h('button', { title: 'Open every section on this tab', onclick: () => all(true) }, h('span', { class: 'material-icons' }, 'unfold_more'), 'Expand all'),
+    h('button', { title: 'Close every section on this tab', onclick: () => all(false) }, h('span', { class: 'material-icons' }, 'unfold_less'), 'Collapse all')) : null;
+  return h('div', {}, header, bar, tools, pane);
+}
+
+// ---------------------------------------------------------------- shared slider with live value + reset
+function slider(w, path, label, min, max, step, def, unit = '', { rerender = false } = {}) {
+  const val = h('span', { class: 'slider-val' });
+  const cur = () => getPath(findWidget(w.id) || w, path) ?? def;
+  const show = () => (val.textContent = `${Math.round(cur() * 100) / 100}${unit}`);
+  const r = h('input', { type: 'range', min, max, step, value: cur(), 'data-unit': unit });
+  r._get = cur;
+  r.addEventListener('input', () => { edit(w, path, parseFloat(r.value), { rerender }); show(); });
+  r.addEventListener('dblclick', () => { edit(w, path, undefined, { rerender }); r.value = def; show(); });
+  show();
+  return h('div', { class: 'field' }, h('span', {}, label), h('div', { class: 'row' }, r, val));
+}
+function resetBtn(w, keys, label = 'Reset') {
+  return h('button', { class: 'reset-btn', onclick: () => {
+    mutate(() => { const st = findWidget(w.id).style; for (const k of keys) delete st[k]; }, { source: 'inspector' });
+    render();
+  } }, '↺ ' + label);
+}
+function subhead(text) { return h('div', { class: 'subhead' }, text); }
+
+// ---------------------------------------------------------------- Content: text
+function textSection(w) {
+  const t = w.type;
+  const st = w.style || (w.style = {});
+  const what = t === 'panel' ? 'Title' : t === 'label' ? 'Text' : t === 'ndi' ? 'Name shown on the video' : t === 'image' ? 'Caption (optional)' : 'Label';
+  const body = [
+    field(what, text(w, 'label', { area: t === 'button' || t === 'label' })),
+    h('div', { class: 'hint' }, 'Insert live values with ', h('code', {}, '$(connection:variable)'), '.'),
+  ];
+  if (t === 'button') {
+    body.push(h('button', { onclick: () => {
+      const l = (w.actions || []).find(actionHasLoc)?.loc;
+      if (!l) return toast('Set a Companion button location first');
+      edit(w, 'label', `$(internal:b_text_${l.page}_${l.row}_${l.col})`, { rerender: true });
+    } }, 'Use the Companion button’s live text'));
+  }
+  body.push(subhead('Font'));
+  body.push(field('Typeface', select(w, 'style.font', FONT_NAMES.map((f) => [f, f[0].toUpperCase() + f.slice(1)]))));
+  body.push(field('Colour / size', color(w, 'style.fg'), number(w, 'style.fontSize', { min: 6, max: 300 })));
+  body.push(h('div', { class: 'row wrap' }, check(w, 'style.bold', 'Bold'), check(w, 'style.italic', 'Italic'), check(w, 'style.uppercase', 'ALL CAPS')));
+  const full = t === 'button' || t === 'label';
+  if (full || t === 'panel') {
+    body.push(field('Alignment', seg(w, 'style.align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])));
+    if (t !== 'panel') body.push(field('Vertical', seg(w, 'style.valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']])));
+  }
+  if (full) {
+    body.push(subhead('Position & transform'));
+    body.push(h('div', { class: 'grid2' },
+      slider(w, 'style.labelX', 'Move left / right', -50, 50, 1, 0, '%'),
+      slider(w, 'style.labelY', 'Move up / down', -50, 50, 1, 0, '%')));
+    body.push(h('div', { class: 'grid2' },
+      slider(w, 'style.labelScale', 'Scale', 0.25, 3, 0.05, 1, '×'),
+      slider(w, 'style.labelRotate', 'Rotation', -180, 180, 1, 0, '°')));
+    body.push(subhead('Spacing & effects'));
+    body.push(h('div', { class: 'grid2' },
+      slider(w, 'style.letterSpacing', 'Letter spacing', -3, 20, 0.5, 0, 'px'),
+      slider(w, 'style.lineHeight', 'Line height', 0.7, 2, 0.05, 1.12, '')));
+    body.push(slider(w, 'style.labelOpacity', 'Text opacity', 0.1, 1, 0.05, 1));
+    body.push(field('Outline width / colour', number(w, 'style.textOutline', { min: 0, max: 12, step: 0.5, placeholder: '0' }), color(w, 'style.textOutlineColor')));
+    body.push(check(w, 'style.textShadow', 'Drop shadow behind text'));
+    body.push(check(w, 'style.labelBg', 'Background behind text', { rerender: true }));
+    if (st.labelBg) body.push(field('Text background colour / opacity', color(w, 'style.labelBgColor'), range(w, 'style.labelBgOpacity', 0, 1, 0.05)));
+    body.push(resetBtn(w, ['labelX', 'labelY', 'labelScale', 'labelRotate', 'letterSpacing', 'lineHeight', 'labelOpacity', 'textOutline', 'textOutlineColor', 'textShadow', 'labelBg', 'labelBgColor', 'labelBgOpacity', 'italic', 'uppercase'], 'Reset text position & effects'));
+    body.push(h('div', { class: 'hint' }, 'Tip: double-click any slider to put it back to its default.'));
+  }
+  return section('Text', true, ...body);
+}
+
+// ---------------------------------------------------------------- Content: icon
+function iconSection(w) {
+  const st = w.style || (w.style = {});
+  const body = [field('Icon (Material icon or emoji)', iconField(w, 'icon'))];
+  if (w.icon) {
+    body.push(field('Placement', seg(w, 'style.iconPos', [['above', 'Above'], ['below', 'Below'], ['left', 'Left'], ['right', 'Right'], ['behind', 'Behind']], { rerender: true })));
+    body.push(slider(w, 'style.iconSize', 'Size', 8, 240, 1, 34, 'px'));
+    body.push(field('Colour', color(w, 'style.iconColor', st.fg || '#ffffff'), h('button', { title: 'Use the text colour', onclick: () => edit(w, 'style.iconColor', undefined, { rerender: true }) }, 'Same as text')));
+    body.push(h('div', { class: 'grid2' },
+      slider(w, 'style.iconX', 'Move left / right', -50, 50, 1, 0, '%'),
+      slider(w, 'style.iconY', 'Move up / down', -50, 50, 1, 0, '%')));
+    body.push(h('div', { class: 'grid2' },
+      slider(w, 'style.iconRotate', 'Rotation', -180, 180, 1, 0, '°'),
+      slider(w, 'style.iconOpacity', 'Opacity', 0.05, 1, 0.05, 1)));
+    if ((st.iconPos || 'above') !== 'behind') body.push(slider(w, 'style.iconGap', 'Gap to text', 0, 60, 1, ['left', 'right'].includes(st.iconPos) ? 8 : 2, 'px'));
+    body.push(resetBtn(w, ['iconPos', 'iconSize', 'iconColor', 'iconX', 'iconY', 'iconRotate', 'iconOpacity', 'iconGap'], 'Reset icon'));
+  }
+  return section('Icon', !!w.icon, ...body);
+}
+
+// ---------------------------------------------------------------- Content: background image
+/** Open the file picker and put the chosen picture on a widget (used right after adding an Image). */
+export function chooseImage(w) {
+  if (!w) return;
+  const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
+  file.addEventListener('change', async () => {
+    if (!file.files[0]) return;
+    try {
+      const url = await fileToDataURL(file.files[0], w.type === 'image' ? 1600 : 600);
+      mutate(() => { const t = findWidget(w.id); if (t) t.style.image = url; }, { source: 'image' });
+      render();
+    } catch { toast('Could not read that image', 'error'); }
+    file.remove();
+  });
+  document.body.append(file);
+  file.click();
+}
+
+function imageSection(w) {
+  const st = w.style || (w.style = {});
+  const isImg = w.type === 'image';
+  const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
+  file.addEventListener('change', async () => {
+    if (!file.files[0]) return;
+    try { edit(w, 'style.image', await fileToDataURL(file.files[0], isImg ? 1600 : 600), { rerender: true }); } catch { toast('Could not read that image', 'error'); }
+  });
+  const btns = [h('button', { onclick: () => file.click() }, st.image ? 'Replace image…' : 'Add image…'), file];
+  if (st.image) btns.push(h('button', { class: 'danger', onclick: () => edit(w, 'style.image', undefined, { rerender: true }) }, 'Remove'));
+  const body = [h('div', { class: 'row' }, ...btns)];
+  if (st.image) {
+    body.push(field('Fit', seg(w, 'style.imageFit', [['cover', 'Fill'], ['contain', 'Fit'], ['fill', 'Stretch']])));
+    body.push(slider(w, 'style.imageScale', 'Size', 0.1, 4, 0.05, 1, '×'));
+    body.push(h('div', { class: 'grid2' },
+      slider(w, 'style.imageX', 'Move left / right', -100, 100, 1, 0, '%'),
+      slider(w, 'style.imageY', 'Move up / down', -100, 100, 1, 0, '%')));
+    body.push(h('div', { class: 'grid2' },
+      slider(w, 'style.imageRotate', 'Rotation', -180, 180, 1, 0, '°'),
+      slider(w, 'style.imageOpacity', 'Opacity', 0.05, 1, 0.05, 1)));
+    body.push(resetBtn(w, ['imageScale', 'imageX', 'imageY', 'imageRotate', 'imageOpacity'], 'Reset image'));
+  } else body.push(h('div', { class: 'hint' }, isImg ? 'Upload a picture or logo, or paste its web address below.' : 'A logo or picture drawn behind the text and icon.'));
+  if (isImg) {
+    // a picture from the web (or another device on the network) instead of an upload
+    const url = h('input', { placeholder: 'https://…/logo.png', value: st.image && !String(st.image).startsWith('data:') ? st.image : '' });
+    url.addEventListener('change', () => {
+      const v = url.value.trim();
+      if (!v) return;
+      edit(w, 'style.image', /^(https?:|data:)/i.test(v) ? v : 'http://' + v, { rerender: true });
+    });
+    body.splice(1, 0, field('Or a web address', url));
+  }
+  return section(isImg ? 'Image' : 'Background image', isImg || !!st.image, ...body);
+}
+
+// ---------------------------------------------------------------- Layout
+function layoutSection(w) {
+  const geo = (k, label) => { const i = number(w, k); i.dataset.geo = k; return h('label', { class: 'field' }, h('span', {}, label), i); };
+  const name = h('input', { value: w.name || '', placeholder: 'shown in the Layers list' });
+  name.addEventListener('input', () => edit(w, 'name', name.value.trim() || undefined));
+  const z = (where, label, tip) => h('button', { title: tip, onclick: () => zOrder(where) }, label);
+  return section('Layout', true,
+    h('div', { class: 'grid4' }, geo('x', 'X'), geo('y', 'Y'), geo('w', 'Width'), geo('h', 'Height')),
+    field('Layer name', name),
+    field('Stacking', h('div', { class: 'layers-tools', style: { marginBottom: 0 } },
+      z('front', '⤒ Front', 'Bring to front (⇧⌘])'), z('forward', '↑ Forward', 'One step forward (⌘])'),
+      z('backward', '↓ Back', 'One step back (⌘[)'), z('back', '⤓ Bottom', 'Send to back (⇧⌘[)'))),
+    check(w, 'locked', '🔒 Lock (canvas clicks go through it)', { rerender: true }),
+    check(w, 'hidden', '🚫 Hide in Operate mode', { rerender: true }));
+}
+
+// ---------------------------------------------------------------- icon field
+function iconField(w, path, { rerender = true } = {}) {
+  const val = getPath(w, path) || '';
+  const prev = iconPreview(val);
+  const input = h('input', { value: val, placeholder: 'type any emoji / text…' });
+  input.addEventListener('input', () => { edit(w, path, input.value); prev.replaceWith(iconPreview(input.value)); });
+  const choose = h('button', { onclick: (e) => { e.preventDefault(); iconPicker(choose, (v) => edit(w, path, v, { rerender })); } }, 'Choose…');
+  const wrap = h('div', { class: 'icon-field' }, prev, input, choose);
+  if (val) wrap.append(h('button', { title: 'Remove icon', onclick: () => edit(w, path, '', { rerender }) }, '✕'));
+  return wrap;
+}
+
+// ---------------------------------------------------------------- hold to run
+function holdControls(w) {
+  const hold = w.holdToRun || {};
+  const out = [subhead('Hold to run'),
+    check(w, 'holdToRun.enabled', 'Operator must hold the button to run it', { rerender: true }),
+    h('div', { class: 'hint' }, 'Prevents accidental taps: the actions only run once the button has been held for the set time. Letting go early cancels.')];
+  if (!hold.enabled) return out;
+  if (hold.ms == null) hold.ms = 1000;
+  out.push(slider(w, 'holdToRun.ms', 'Hold time', 200, 5000, 100, 1000, ' ms'));
+  const cards = h('div', { class: 'hold-styles' });
+  for (const [k, label, icon] of HOLD_STYLES) {
+    cards.append(h('button', { class: (hold.style || 'ring') === k ? 'active' : '', onclick: (e) => { e.preventDefault(); edit(w, 'holdToRun.style', k, { rerender: true }); setTimeout(() => previewHold(w.id), 80); } },
+      h('span', { class: 'material-icons' }, icon), label));
+  }
+  out.push(field('Progress animation', cards));
+  out.push(field('Progress colour', color(w, 'holdToRun.color', '#ffffff')));
+  out.push(h('div', { class: 'row wrap' }, check(w, 'holdToRun.countdown', 'Show countdown', { defTrue: true }), check(w, 'holdToRun.tag', 'Show “hold” badge', { defTrue: true, rerender: true })));
+  out.push(h('button', { onclick: (e) => { e.preventDefault(); previewHold(w.id); } }, h('span', { class: 'material-icons', style: { fontSize: '16px', verticalAlign: '-3px', marginRight: '4px' } }, 'play_arrow'), 'Preview on the canvas'));
+  return out;
+}
+
+// ---------------------------------------------------------------- actions (buttons)
+const ACTIONS = [
+  ['press', 'Press Companion button'],
+  ['hold', 'Hold Companion button (release on lift)'],
+  ['rotate-left', 'Rotate left (rotary action)'],
+  ['rotate-right', 'Rotate right (rotary action)'],
+  ['step', 'Jump to step…'],
+  ['setVar', 'Set a custom variable'],
+  ['toggleVar', 'Toggle a custom variable'],
+  ['page', 'Go to dashboard page'],
+  ['lock', 'Lock / unlock screens'],
+  ['delay', 'Wait (delay)'],
+  ['ptzRecall', 'PTZ camera: recall preset'],
+  ['ptzMove', 'PTZ camera: move while held'],
+  ['ptzStore', 'PTZ camera: save preset'],
+  ['ptzAutoFocus', 'PTZ camera: auto focus'],
+];
+const PTZ_MOVES = [['up', 'Tilt up'], ['down', 'Tilt down'], ['left', 'Pan left'], ['right', 'Pan right'], ['upleft', 'Up-left'], ['upright', 'Up-right'], ['downleft', 'Down-left'], ['downright', 'Down-right'], ['zoomIn', 'Zoom in'], ['zoomOut', 'Zoom out'], ['focusNear', 'Focus near'], ['focusFar', 'Focus far']];
+// ---------------------------------------------------------------- Option Pop-Up (buttons)
+// Tapping the button asks which option to run; each option has its own list of actions.
+// ---------------------------------------------------------------- button: Function tab
+// Laid out in the order things happen on a tap:
+//   1. When tapped — run actions, or show an option pop-up (with a one-line summary of the whole flow)
+//   2. Safety — hold to run, "Are you sure?"
+//   3. Option Pop-Up — the question and options (pop-up mode only)
+//   4. Actions — or one section per option
+function setPopup(w, on) {
+  mutate(() => {
+    const fw = findWidget(w.id);
+    fw.choices ||= {};
+    fw.choices.enabled = on;
+    if (on && !fw.choices.options?.length) {
+      // start with two options; the first keeps the button's current actions
+      fw.choices.options = [
+        { id: uid('o'), label: 'Option 1', actions: clone(fw.actions || []) },
+        { id: uid('o'), label: 'Option 2', actions: [] },
+      ];
+    }
+  }, { source: 'inspector' });
+  render();
+}
+function buttonFunction(w) {
+  const popup = !!w.choices?.enabled;
+  const out = [tapSection(w), safetySection(w)];
+  if (popup) out.push(popupSection(w), ...(w.choices.options || []).map((o, i) => optionSection(w, i)));
+  else out.push(actionSection(w));
+  return out;
+}
+/** A one-line picture of what a tap does, e.g.  Tap → Hold 1 s → “Which camera?” (3) → Are you sure? → Run */
+function tapFlow(w) {
+  const steps = [['touch_app', 'Tap']];
+  if (w.holdToRun?.enabled) steps.push(['timer', `Hold ${(Math.max(150, +w.holdToRun.ms || 1000) / 1000).toFixed(1).replace(/\.0$/, '')} s`]);
+  if (w.choices?.enabled) steps.push(['list', `Pick 1 of ${w.choices.options?.length || 0}`]);
+  if (w.confirm) steps.push(['help_outline', 'Are you sure?']);
+  const n = w.choices?.enabled ? null : (w.actions || []).length;
+  steps.push(['play_arrow', n == null ? 'That option’s actions' : n ? `${n} action${n === 1 ? '' : 's'}` : 'Nothing yet']);
+  const flow = h('div', { class: 'tap-flow' });
+  steps.forEach(([icon, label], i) => {
+    if (i) flow.append(h('span', { class: 'material-icons tap-arrow' }, 'chevron_right'));
+    flow.append(h('span', { class: 'tap-step' }, h('span', { class: 'material-icons' }, icon), label));
+  });
+  return flow;
+}
+function tapSection(w) {
+  const popup = !!w.choices?.enabled;
+  const choice = (on, icon, label, sub) => h('button', { class: 'tap-mode' + (popup === on ? ' active' : ''), onclick: (e) => { e.preventDefault(); if (popup !== on) setPopup(w, on); } },
+    h('span', { class: 'material-icons' }, icon), h('b', {}, label), h('span', { class: 'muted small' }, sub));
+  return section('When tapped', true,
+    h('div', { class: 'tap-modes' },
+      choice(false, 'play_circle', 'Run actions', 'the same thing every time'),
+      choice(true, 'list_alt', 'Option pop-up', 'operator picks what runs')),
+    tapFlow(w));
+}
+function safetySection(w) {
+  const popup = !!w.choices?.enabled;
+  const body = [...holdControls(w), subhead('Are you sure?'),
+    check(w, 'confirm', popup ? 'Ask “Are you sure?” after an option is picked' : 'Ask “Are you sure?” before running', { rerender: true })];
+  if (w.confirm) body.push(field('Confirmation question', text(w, 'confirmText', { placeholder: popup ? 'Run “Option name”?' : `Run “${w.label || 'Label'}”?` })));
+  const on = [w.holdToRun?.enabled && 'hold', w.confirm && 'confirm'].filter(Boolean).length;
+  return section(`Safety${on ? ` (${on} on)` : ''}`, !!on, ...body);
+}
+function popupSection(w) {
+  const c = w.choices || {};
+  const body = [
+    h('div', { class: 'hint' }, 'The operator picks from several options — e.g. “Which camera?” → Cam 1 / Cam 2 / Wide. Each option runs its own actions (set below); Cancel runs nothing.'),
+  ];
+  {
+    const opts = c.options || [];
+    body.push(field('Pop-up question', text(w, 'choices.title', { varBtn: false, placeholder: w.label || 'Choose an option' })));
+    body.push(h('div', { class: 'row' },
+      h('button', { onclick: () => {
+        mutate(() => { const fw = findWidget(w.id); (fw.choices.options ||= []).push({ id: uid('o'), label: `Option ${fw.choices.options.length + 1}`, actions: [] }); }, { source: 'inspector' });
+        render();
+      } }, '＋ Add option'),
+      h('button', { title: 'See the pop-up as operators will (nothing runs)', disabled: !opts.length, onclick: async () => {
+        const fw = findWidget(w.id);
+        const i = await choiceDialog(fw.choices.title || fw.label || 'Choose an option', fw.choices.options.map((o) => ({ label: o.label, color: o.color })));
+        toast(i == null ? 'Cancelled — nothing would run' : `“${fw.choices.options[i].label}” would run ${fw.choices.options[i].actions?.length || 0} action(s)`);
+      } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'visibility'), ' Preview pop-up')));
+    if (!opts.length) body.push(h('div', { class: 'hint keep' }, 'Add at least one option — until then, the button runs nothing.'));
+  }
+  return section(`Option Pop-Up (${(c.options || []).length})`, true, ...body);
+}
+function optionSection(w, i) {
+  const o = w.choices.options[i];
+  const n = w.choices.options.length;
+  const move = (d, icon, tip) => h('button', { title: tip, disabled: i + d < 0 || i + d >= n, onclick: () => {
+    mutate(() => { const os = findWidget(w.id).choices.options; const [x] = os.splice(i, 1); os.splice(i + d, 0, x); }, { source: 'inspector' });
+    render();
+  } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, icon));
+  const remove = h('button', { class: 'danger', title: 'Remove this option', onclick: async () => {
+    if (o.actions?.length && !(await confirmDialog(`Remove “${o.label || 'this option'}” and its ${o.actions.length} action(s)?`, 'Remove', true))) return;
+    mutate(() => findWidget(w.id).choices.options.splice(i, 1), { source: 'inspector' });
+    render();
+  } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'delete'));
+  const top = [
+    field('Option name (shown on its button)', text(w, `choices.options.${i}.label`, { varBtn: false, placeholder: `Option ${i + 1}` })),
+    h('div', { class: 'row option-tools' },
+      h('label', { class: 'inline-check' }, 'Button colour', color(w, `choices.options.${i}.color`, '#334155'),
+        o.color ? h('button', { title: 'Back to the standard colour', onclick: () => edit(w, `choices.options.${i}.color`, undefined, { rerender: true }) }, 'Default') : null)),
+    h('div', { class: 'row option-tools end' }, h('span', { class: 'muted small' }, 'Move or remove this option'), move(-1, 'arrow_upward', 'Move up'), move(1, 'arrow_downward', 'Move down'), remove),
+  ];
+  return actionSection(w, {
+    path: `choices.options.${i}.actions`,
+    title: `Option ${i + 1}: ${o.label || 'untitled'}`,
+    empty: 'Nothing happens for this option yet.',
+    hint: 'These actions run top to bottom when the operator taps this option.',
+    top,
+  });
+}
+
+// ---------------------------------------------------------------- Switch
+function switchSection(w) {
+  const sw = w.switch || (w.switch = {});
+  const now = h('div', { class: 'sw-now' });
+  const showNow = () => {
+    const fw = findWidget(w.id) || w;
+    const ref = fw.switch?.var;
+    if (!ref) { now.textContent = 'No variable: each screen remembers which side it was last switched to.'; return; }
+    const v = varValue(ref);
+    const el = document.querySelector(`#canvas .w[data-id="${w.id}"]`);
+    const on = el ? switchState(el) : null;
+    now.innerHTML = '';
+    now.append('Now: ', h('code', {}, v == null || v === '' ? '(no value yet)' : String(v)), ' → ', h('b', { class: on ? 'sw-now-on' : 'sw-now-off' }, on == null ? '—' : on ? (fw.switch.onLabel || 'ON') : (fw.switch.offLabel || 'OFF')));
+  };
+  showNow();
+  liveUpdaters.push(showNow);
+  const body = [
+    subhead('Which side it shows'),
+    field('Companion variable', varField(w, 'switch.var')),
+    field('Value that means ON', text(w, 'switch.onValue', { varBtn: false, placeholder: 'blank = any “true” value (1, true, on…)' })),
+    now,
+    h('div', { class: 'hint' }, 'The switch follows this variable, so it shows the real state even when something else changes it. Anything other than the ON value shows the OFF side. Leave it empty and each screen just remembers its last position.'),
+    subhead('Sides'),
+    field('Side names — off / on', text(w, 'switch.offLabel', { varBtn: false, placeholder: 'OFF' }), text(w, 'switch.onLabel', { varBtn: false, placeholder: 'ON' })),
+    check(w, 'switch.showLabels', 'Show the side names next to the switch', { defTrue: true }),
+    field('Direction', seg(w, 'switch.orientation', [['auto', 'Auto'], ['horizontal', 'Left ↔ right'], ['vertical', 'Down ↕ up']])),
+    subhead('Safety'),
+    check(w, 'switch.confirm', 'Ask “Are you sure?” before switching'),
+  ];
+  return section('Switch', true, ...body);
+}
+
+function actionSection(w, { path = 'actions', title = 'Actions', hint = null, empty = 'No actions — this button only displays.', top = [] } = {}) {
+  if (!Array.isArray(getPath(w, path))) setPath(w, path, []);
+  const acts = getPath(w, path);
+  const live = () => getPath(findWidget(w.id), path) || [];
+  const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } });
+  acts.forEach((a, i) => list.append(actionCard(w, a, i, path)));
+  // drag an action by its side grip to change the order
+  makeSortable(list, (from, to) => {
+    mutate(() => { const as = getPath(findWidget(w.id), path); const [x] = as.splice(from, 1); as.splice(to, 0, x); }, { source: 'inspector' });
+    render();
+  });
+  if (!acts.length) list.append(h('div', { class: 'hint' }, empty));
+  const add = h('button', { onclick: () => {
+    const all = [...(w.actions || []), ...(w.onActions || []), ...(w.offActions || [])];
+    const prev = [...all].reverse().find((a) => a.loc);
+    mutate(() => { const fw = findWidget(w.id); if (!Array.isArray(getPath(fw, path))) setPath(fw, path, []); getPath(fw, path).push({ type: 'press', loc: { ...(prev?.loc || { page: 1, row: 0, col: 0 }) } }); }, { source: 'inspector' });
+    render();
+  } }, '＋ Add action');
+  const test = h('button', { title: 'Run every action now', onclick: async () => {
+    for (const a of live()) {
+      if (a.type === 'page') { toast('(page change skipped while editing)'); continue; }
+      if (a.type === 'lock') { toast('(screen lock skipped while testing)'); continue; }
+      if (a.type === 'delay') { await new Promise((r) => setTimeout(r, Math.min(5000, parseInt(a.ms, 10) || 0))); continue; }
+      if (actionHasLoc(a) && !['setVar', 'toggleVar'].includes(a.type)) await sendAction({ type: a.type === 'hold' ? 'press' : a.type, loc: a.loc, step: a.step });
+    }
+    toast('Test sent');
+  } }, 'Test all');
+  const body = [
+      ...top,
+      h('div', { class: 'hint' }, hint || (w.type === 'ndi'
+        ? 'Optional: what happens when someone taps the video (e.g. cut this camera to program). Leave empty for a view-only monitor.'
+        : 'Actions run top to bottom when the button is tapped — e.g. press a Companion button and then go to another dashboard page.')),
+      list,
+      h('div', { class: 'row' }, add, test),
+    ];
+  if (path === 'actions' && w.type !== 'button') {
+    // (NDI tap actions keep these here; buttons have their own Safety section)
+    body.push(...holdControls(w), subhead('Safety'), check(w, 'confirm', 'Ask “Are you sure?” before running', { rerender: true }));
+    if (w.confirm) body.push(field('Confirmation question', text(w, 'confirmText', { placeholder: 'Run “Label”?' })));
+  }
+  return section(`${title}${acts.length > 1 ? ` (${acts.length})` : ''}`, true, ...body);
+}
+
+/**
+ * Drag-to-reorder for a list of cards: grab a card's .drag-grip and move it; the other cards slide
+ * out of the way, and onMove(from, to) is called on release. Works with mouse, pen and touch, and
+ * scrolls the panel when dragging near its top or bottom edge.
+ */
+function makeSortable(list, onMove) {
+  list.addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('.drag-grip');
+    if (!grip || !list.contains(grip) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const card = grip.closest('.action-card');
+    const cards = [...list.children].filter((c) => c.querySelector('.drag-grip'));
+    const from = cards.indexOf(card);
+    if (from < 0 || cards.length < 2) return;
+    e.preventDefault();
+    const rects = cards.map((c) => c.getBoundingClientRect());
+    const gap = rects[1].top - rects[0].bottom;
+    const step = rects[from].height + gap; // how far the others move to make room
+    const scroller = root;
+    const startY = e.clientY, startScroll = scroller.scrollTop;
+    let lastY = startY, to = from, raf = 0;
+    card.classList.add('dragging-card');
+    list.classList.add('sorting');
+    try { grip.setPointerCapture(e.pointerId); } catch {}
+    const update = () => {
+      const dy = lastY - startY + (scroller.scrollTop - startScroll);
+      card.style.transform = `translateY(${dy}px)`;
+      const mid = rects[from].top + rects[from].height / 2 + dy;
+      to = rects.reduce((n, r, i) => (i !== from && mid > r.top + r.height / 2 ? n + 1 : n), 0);
+      cards.forEach((c, i) => {
+        if (i === from) return;
+        const shift = from < to && i > from && i <= to ? -step : from > to && i >= to && i < from ? step : 0;
+        c.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
+    };
+    // keep scrolling while held near the panel's edge
+    const edge = () => {
+      const r = scroller.getBoundingClientRect();
+      const d = lastY < r.top + 50 ? -(r.top + 50 - lastY) : lastY > r.bottom - 50 ? lastY - (r.bottom - 50) : 0;
+      if (d) { scroller.scrollTop += Math.max(-18, Math.min(18, d / 3)); update(); }
+      raf = requestAnimationFrame(edge);
+    };
+    raf = requestAnimationFrame(edge);
+    const onMoveEv = (ev) => { lastY = ev.clientY; update(); };
+    const done = () => {
+      cancelAnimationFrame(raf);
+      grip.removeEventListener('pointermove', onMoveEv);
+      grip.removeEventListener('pointerup', done);
+      grip.removeEventListener('pointercancel', done);
+      card.classList.remove('dragging-card');
+      list.classList.remove('sorting');
+      cards.forEach((c) => (c.style.transform = ''));
+      if (to !== from) onMove(from, to);
+    };
+    grip.addEventListener('pointermove', onMoveEv);
+    grip.addEventListener('pointerup', done);
+    grip.addEventListener('pointercancel', done);
+  });
+}
+
+function actionCard(w, a, i, base = 'actions') {
+  const p = `${base}.${i}`;
+  const n = getPath(w, base).length;
+  const listOf = () => getPath(findWidget(w.id), base);
+  const typeSel = select(w, `${p}.type`, base === 'actions' ? ACTIONS : ACTIONS.filter(([v]) => v !== 'ptzMove'), { rerender: true });
+  // up / down buttons, alongside dragging by the side grip
+  const move = (d, icon, tip) => h('button', { class: 'move-btn', title: tip, disabled: i + d < 0 || i + d >= n, onclick: (e) => {
+    e.preventDefault();
+    mutate(() => { const as = listOf(); const [x] = as.splice(i, 1); as.splice(i + d, 0, x); }, { source: 'inspector' });
+    render();
+  } }, h('span', { class: 'material-icons' }, icon));
+  const body = [h('div', { class: 'action-head' }, h('span', { class: 'num' }, String(i + 1)), typeSel,
+    h('button', { class: 'danger', title: 'Remove this action', onclick: () => { mutate(() => listOf().splice(i, 1)); render(); } }, '✕'))];
+  // down the left side, in one column: ↑ button at the top, the grip to drag in the middle, ↓ button at the bottom
+  // (only when there's something to reorder; the arrows are buttons, only the grip drags)
+  if (n > 1) body.unshift(h('div', { class: 'action-rail' },
+    move(-1, 'keyboard_arrow_up', 'Move up'),
+    h('span', { class: 'drag-grip', title: 'Drag to change the order' }, h('span', { class: 'material-icons' }, 'drag_indicator')),
+    move(1, 'keyboard_arrow_down', 'Move down')));
+  if (['press', 'hold', 'rotate-left', 'rotate-right', 'step'].includes(a.type)) body.push(locEditor(w, `${p}.loc`, { test: a.type === 'hold' || a.type === 'step' ? 'press' : a.type }));
+  if (a.type === 'step') body.push(field('Step number', number(w, `${p}.step`, { min: 1 })));
+  if (a.type === 'setVar' || a.type === 'toggleVar') {
+    body.push(field('Custom variable name (without “custom:”)', text(w, `${p}.varName`, { varBtn: false, placeholder: 'e.g. scene' })));
+    body.push(field(a.type === 'setVar' ? 'Value' : 'Value A (on)', text(w, `${p}.value`)));
+    if (a.type === 'toggleVar') body.push(field('Value B (off)', text(w, `${p}.value2`)));
+    body.push(check(w, `${p}.thenPress`, 'Then press a Companion button', { rerender: true }));
+    if (a.thenPress) body.push(locEditor(w, `${p}.loc`));
+  }
+  if (a.type === 'page') {
+    if (a.targetPage === undefined) a.targetPage = S.dashboard.pages[0].id; // a brand-new action starts on the first page
+    // "Choose a page…" = none yet (the Home screen layout's page buttons start like this)
+    body.push(field('Dashboard page', select(w, `${p}.targetPage`, [['', 'Choose a page…'], ...pagesInOrder().map((pg) => [pg.id, pageLabel(pg)])])));
+  }
+  if (a.type === 'delay') body.push(field('Wait (milliseconds)', number(w, `${p}.ms`, { min: 0, step: 50, placeholder: '500' })));
+  if (a.type === 'lock') {
+    if (!a.lockMode) a.lockMode = 'lock';
+    if (!a.screen) a.screen = 'this';
+    body.push(field('Do', select(w, `${p}.lockMode`, [['lock', 'Lock'], ['unlock', 'Unlock'], ['toggle', 'Lock if unlocked, unlock if locked']])));
+    body.push(field('Which screens', lockTargetSelect(w, `${p}.screen`)));
+    body.push(h('div', { class: 'hint' }, S.locks?.pinLength
+      ? 'A locked screen shows a lock screen and asks for the lock PIN before anyone can use it.'
+      : '⚠ There’s no lock PIN yet — set one in Settings → PINs or the ☰ menu (Screen lock), or this won’t lock anything.'));
+  }
+  if (a.type?.startsWith('ptz')) {
+    body.push(field('NDI camera', ndiSourceSelect(w, `${p}.source`)));
+    if (a.type === 'ptzRecall' || a.type === 'ptzStore') body.push(field('Preset number (0–99, as numbered by the camera)', number(w, `${p}.preset`, { min: 0, max: 99, placeholder: '0' })));
+    if (a.type === 'ptzRecall') body.push(field('Move speed', range(w, `${p}.speed`, 0.05, 1, 0.05)));
+    if (a.type === 'ptzMove') {
+      body.push(field('Direction', select(w, `${p}.move`, PTZ_MOVES)));
+      body.push(field('Speed', range(w, `${p}.speed`, 0.05, 1, 0.05)));
+      body.push(h('div', { class: 'hint' }, 'The camera moves while the button is held and stops when the finger lifts.'));
+    }
+    if (a.type === 'ptzStore') body.push(h('div', { class: 'hint' }, 'Saves the camera’s current position into this preset — consider ticking “Ask Are you sure?” below.'));
+  }
+  if (a.type === 'rotate-left' || a.type === 'rotate-right') body.push(h('div', { class: 'hint' }, 'The Companion button must have “Enable rotary actions” turned on.'));
+  return h('div', { class: 'action-card' }, ...body);
+}
+
+// ---------------------------------------------------------------- which screens to lock (Lock / unlock action)
+function lockTargetSelect(w, path) {
+  const cur = getPath(w, path) || 'this';
+  const base = [['this', 'This screen (the one tapped)'], ['others', 'Every other screen'], ['all', 'All screens']];
+  const sel = h('select', {}, ...base.map(([v, l]) => h('option', { value: v }, l)));
+  if (!base.some(([v]) => v === cur)) sel.append(h('option', { value: cur }, 'A named screen'));
+  sel.value = cur;
+  sel.addEventListener('change', () => edit(w, path, sel.value));
+  api('/api/screens').then((r) => {
+    const devs = r.devices || [];
+    if (!devs.length) return;
+    [...sel.querySelectorAll('option')].slice(base.length).forEach((o) => o.remove());
+    const grp = h('optgroup', { label: 'One screen' }, ...devs.map((d) => h('option', { value: d.device }, d.connected ? d.name : `${d.name} (not connected now)`)));
+    sel.append(grp);
+    if (!base.some(([v]) => v === cur) && !devs.some((d) => d.device === cur)) grp.append(h('option', { value: cur }, 'A screen that isn’t connected'));
+    sel.value = cur;
+  }).catch(() => {});
+  return sel;
+}
+
+// ---------------------------------------------------------------- NDI source picker (shared)
+function ndiSourceSelect(w, path) {
+  const cur = getPath(w, path) || '';
+  const sel = h('select', {}, h('option', { value: cur }, cur || 'Loading…'));
+  sel.addEventListener('change', () => edit(w, path, sel.value, { rerender: true }));
+  api('/api/ndi/status').then((n) => {
+    sel.innerHTML = '';
+    sel.append(h('option', { value: '' }, n.library ? '— choose a camera —' : 'NDI not installed'));
+    for (const src of n.sources.filter((x) => !x.test)) sel.append(h('option', { value: src.id }, src.name));
+    if (cur && !n.sources.some((x) => x.id === cur)) sel.append(h('option', { value: cur }, `${cur} (not seen right now)`));
+    sel.value = cur;
+  }).catch(() => {});
+  return sel;
+}
+
+// ---------------------------------------------------------------- PTZ joystick / rocker
+function ptzSection(w) {
+  const t = w.type;
+  w.ptz ||= {};
+  const p = w.ptz;
+  const target = p.target || 'ndi';
+  const body = [field('Controls', select(w, 'ptz.target', [
+    ['ndi', 'NDI camera directly (variable speed)'],
+    ['vars', 'Companion custom variables (speed values)'],
+    ['buttons', 'Hold Companion buttons (per direction)'],
+  ], { rerender: true }))];
+  if (t === 'zoom') body.push(field('Function', seg(w, 'ptz.function', [['zoom', 'Zoom'], ['focus', 'Focus']], { rerender: true })));
+  if (target === 'ndi') {
+    body.push(field('NDI camera', ndiSourceSelect(w, 'ptz.source')));
+    const st = h('div', { class: 'ndi-status' });
+    const upd = () => {
+      const s = p.source ? ptzStatus.get(findWidget(w.id)?.ptz?.source) : null;
+      st.className = 'ndi-status' + (s === 'ptz-ready' ? '' : ' bad');
+      st.textContent = !p.source ? 'Pick the camera to control.' : s === 'ptz-ready' ? '✓ Camera accepts PTZ control over NDI.' : s === 'ptz-unsupported' ? 'This NDI source doesn’t offer PTZ control. Use the Companion options instead.' : s === 'nolib' ? 'NDI isn’t installed on the dashboard computer.' : 'Connecting to the camera…';
+    };
+    liveUpdaters.push(upd);
+    upd();
+    body.push(st);
+  }
+  if (target === 'vars') {
+    if (t === 'joystick') {
+      body.push(h('div', { class: 'grid2' },
+        h('label', { class: 'field' }, h('span', {}, 'Pan variable'), text(w, 'ptz.panVar', { varBtn: false })),
+        h('label', { class: 'field' }, h('span', {}, 'Tilt variable'), text(w, 'ptz.tiltVar', { varBtn: false }))));
+    } else body.push(field('Custom variable', text(w, 'ptz.varName', { varBtn: false })));
+    body.push(field('Speed range (± this value at full deflection)', number(w, 'ptz.varScale', { min: 1, max: 1000 })));
+    body.push(h('div', { class: 'hint' }, t === 'joystick'
+      ? 'Right / up are positive, left / down negative, 0 when released. Use these variables in your Companion PTZ actions (e.g. a trigger on variable change).'
+      : 'Zoom in / near is positive, out / far negative, 0 when released.'));
+  }
+  if (target === 'buttons') {
+    const dirs = t === 'joystick'
+      ? [['upLoc', 'Up'], ['downLoc', 'Down'], ['leftLoc', 'Left'], ['rightLoc', 'Right'], ['upleftLoc', 'Up-left (optional)'], ['uprightLoc', 'Up-right (optional)'], ['downleftLoc', 'Down-left (optional)'], ['downrightLoc', 'Down-right (optional)']]
+      : [['posLoc', p.function === 'focus' ? 'Focus near' : 'Zoom in'], ['negLoc', p.function === 'focus' ? 'Focus far' : 'Zoom out']];
+    body.push(h('div', { class: 'hint' }, 'Each Companion button is held down while the control points that way and released when it moves away or the finger lifts — just like holding the button on a Stream Deck.'));
+    for (const [k, label] of dirs) {
+      const has = !!p[k];
+      body.push(h('div', { class: 'action-card' },
+        h('div', { class: 'action-head' }, h('b', {}, label), h('span', { style: { flex: 1 } }),
+          has ? h('button', { class: 'danger', onclick: () => edit(w, `ptz.${k}`, undefined, { rerender: true }) }, '✕') : h('button', { onclick: () => edit(w, `ptz.${k}`, { page: 1, row: 0, col: 0 }, { rerender: true }) }, 'Set…')),
+        has ? locEditor(w, `ptz.${k}`) : null));
+    }
+  }
+  body.push(field('Top speed', range(w, 'ptz.maxSpeed', 0.05, 1, 0.05)));
+  body.push(field('Dead zone (ignore small movements)', range(w, 'ptz.deadzone', 0, 0.4, 0.01)));
+  body.push(field('Fine control (higher = slower near the center)', range(w, 'ptz.curve', 1, 3, 0.1)));
+  if (t === 'joystick') {
+    // switching axes reshapes the widget: round pad for pan+tilt, a slot for single-axis
+    const axesSeg = h('div', { class: 'seg' });
+    for (const [v, l] of [['both', 'Pan + tilt'], ['pan', 'Pan only'], ['tilt', 'Tilt only']]) {
+      axesSeg.append(h('button', { class: (p.axes || 'both') === v ? 'active' : '', onclick: (ev) => {
+        ev.preventDefault();
+        mutate(() => {
+          const t = findWidget(w.id);
+          const cx = t.x + t.w / 2, cy = t.y + t.h / 2;
+          const long = Math.max(t.w, t.h), short = Math.round(Math.max(90, long * 0.36));
+          const [nw, nh] = v === 'both' ? [long, long] : v === 'pan' ? [long, short] : [short, long];
+          Object.assign(t, { w: nw, h: nh, x: Math.round(cx - nw / 2), y: Math.round(cy - nh / 2) });
+          t.ptz.axes = v;
+          t.style ||= {};
+          if (v === 'both') t.style.shape = 'circle';
+          else if (t.style.shape === 'circle') { t.style.shape = 'rounded'; t.style.radius = 16; }
+        }, { source: 'inspector' });
+        render();
+      } }, l));
+    }
+    body.push(field('Axes', axesSeg));
+    body.push(h('div', { class: 'row' }, check(w, 'ptz.invertPan', 'Invert pan'), check(w, 'ptz.invertTilt', 'Invert tilt')));
+  } else {
+    body.push(field('Orientation', seg(w, 'ptz.orientation', [['auto', 'Auto'], ['vertical', 'Vertical'], ['horizontal', 'Horizontal']])));
+    body.push(check(w, 'ptz.invert', 'Invert direction'));
+  }
+  body.push(h('div', { class: 'hint' }, 'Safety: the camera stops as soon as the finger lifts — and the dashboard computer also stops it if an iPad disconnects mid-move.'));
+  return section(t === 'joystick' ? 'PTZ joystick' : 'Zoom / focus rocker', true, ...body);
+}
+
+// ---------------------------------------------------------------- NDI video
+function ndiSection(w) {
+  w.ndi ||= { source: '', preset: 'medium', fit: 'contain', showLabel: true };
+  const c = w.ndi;
+  const state = h('div', { class: 'ndi-status' }, 'Looking for NDI sources…');
+  const sel = h('select', {}, h('option', { value: '' }, 'Loading…'));
+  const manual = h('input', { value: c.source || '', placeholder: 'or type the exact NDI name, e.g. PC (OBS)' });
+  manual.addEventListener('change', () => edit(w, 'ndi.source', manual.value.trim(), { rerender: true }));
+  sel.addEventListener('change', () => { if (sel.value !== '__keep') edit(w, 'ndi.source', sel.value, { rerender: true }); });
+  const load = async () => {
+    try {
+      const n = await api('/api/ndi/status');
+      sel.innerHTML = '';
+      sel.append(h('option', { value: '' }, '— choose a source —'));
+      for (const src of n.sources) sel.append(h('option', { value: src.id }, src.test ? `🧪 ${src.name}` : src.name));
+      if (c.source && !n.sources.some((x) => x.id === c.source)) sel.append(h('option', { value: '__keep' }, `${c.source} (not seen right now)`));
+      sel.value = c.source && n.sources.some((x) => x.id === c.source) ? c.source : c.source ? '__keep' : '';
+      const real = n.sources.length - 1;
+      state.className = 'ndi-status' + (n.library ? '' : ' bad');
+      state.textContent = n.library
+        ? `NDI ready — ${real} source${real === 1 ? '' : 's'} on the network.${real ? '' : ' (Sources can take a few seconds to appear — press Refresh.)'}`
+        : 'NDI isn’t installed on the dashboard computer yet. Install the free “NDI SDK for Apple” (or NDI Tools) from ndi.video, then press Refresh. The test pattern works without it.';
+    } catch (e) { state.textContent = 'Could not read NDI status: ' + e.message; }
+  };
+  load();
+  return section('NDI video', true,
+    state,
+    field('Source', h('div', { class: 'row' }, sel, h('button', { onclick: (e) => { e.preventDefault(); load(); } }, 'Refresh'))),
+    manual,
+    field('Quality', seg(w, 'ndi.preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], { rerender: true })),
+    h('div', { class: 'hint' }, { low: 'Low: 640 px wide, 10 fps, uses the NDI low-bandwidth preview stream — lightest on the network and the iPad.', medium: 'Medium: 960 px wide, 20 fps — a good default for confidence monitors.', high: 'High: 1280 px wide, 30 fps — smoothest; uses more CPU and Wi-Fi.' }[c.preset || 'medium']),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'field' }, h('span', {}, 'Frame rate (blank = preset)'), number(w, 'ndi.fps', { min: 1, max: 60, placeholder: 'auto' })),
+      h('label', { class: 'field' }, h('span', {}, 'Max width px (blank = preset)'), number(w, 'ndi.width', { min: 160, max: 3840, step: 10, placeholder: 'auto' }))),
+    field('Picture fit', seg(w, 'ndi.fit', [['contain', 'Fit (letterbox)'], ['cover', 'Fill (crop)'], ['fill', 'Stretch']])),
+    check(w, 'ndi.showLabel', 'Show name on the video', { rerender: true, defTrue: true }),
+    field('Name position', select(w, 'ndi.labelPos', [['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right'], ['top-left', 'Top left'], ['top-center', 'Top center'], ['top-right', 'Top right']])),
+    h('div', { class: 'hint' }, 'Tip: for a tally border, open “Companion appearance & feedbacks” below and follow the Companion button that switches this camera.'));
+}
+
+// ---------------------------------------------------------------- Companion appearance / feedbacks
+function companionSection(w) {
+  const t = w.type;
+  w.companion ||= { mode: 'off', sameAsAction: true };
+  const cm = w.companion;
+  const modes = t === 'button' && t !== 'ndi'
+    ? [['off', 'Off — use my own design'], ['image', 'Show Companion’s button image (exact look + feedbacks)'], ['colors', 'Use Companion’s colors / text on my design']]
+    : [['off', 'Off — use my own design'], ['colors', 'Use Companion’s colors on my design']];
+  const body = [field('Follow the Companion button’s look', select(w, 'companion.mode', modes, { rerender: true })),
+    h('div', { class: 'hint' }, 'Mirrors the live style of a Companion button — including its feedbacks (tally, on/off, status colors…).')];
+  const sat = S.status.satellite;
+  if (sat && (sat.subscriptions === false || !sat.connected)) {
+    body.push(h('div', { class: 'loc-preview', style: { color: '#fca5a5' } }, sat.error || 'Not connected to Companion’s Satellite API (port 16622).'));
+  }
+  if (cm.mode && cm.mode !== 'off') {
+    body.push(check(w, 'companion.sameAsAction', t === 'button' ? 'Use the button from the first Companion action' : 'Use the Companion button set above', { rerender: true, defTrue: true }));
+    if (cm.sameAsAction === false) {
+      if (!cm.loc) cm.loc = { ...((w.actions || []).find((a) => a.loc)?.loc || w.control?.loc || { page: 1, row: 0, col: 0 }) };
+      body.push(locEditor(w, 'companion.loc'));
+    }
+    // live preview
+    const pv = h('div', { class: 'cfb-preview' });
+    const upd = () => {
+      const cur = findWidget(w.id);
+      const loc = cur && feedbackLoc(cur);
+      const st = loc && S.buttons[loc];
+      pv.innerHTML = '';
+      if (!loc) return pv.append(h('span', { class: 'hint' }, 'Add a Companion action first (or untick the box above and pick a button).'));
+      if (!st) return pv.append(h('span', { class: 'hint' }, `Waiting for Companion button ${loc}…`));
+      pv.append(h('img', { src: st.image || '' }),
+        h('div', { class: 'hint' }, h('div', {}, `Companion ${loc}`), h('div', {}, 'Background ', h('span', { class: 'cfb-swatch', style: { background: st.color || '#000' } }), ' ', st.color || '—'),
+          h('div', {}, 'Text ', h('span', { class: 'cfb-swatch', style: { background: st.textColor || '#fff' } }), ' ', (st.text || '').replace(/\\n/g, ' ') || '—')));
+    };
+    liveUpdaters.push(upd);
+    upd();
+    body.push(pv);
+    if (cm.mode === 'image') {
+      body.push(field('Image fit', seg(w, 'companion.fit', [['cover', 'Fill'], ['contain', 'Fit'], ['fill', 'Stretch']])));
+      body.push(check(w, 'companion.showLabel', 'Also draw my label & icon on top', { rerender: true }));
+      body.push(h('div', { class: 'hint' }, 'Tip: a square button shows the Companion image without cropping.'));
+    }
+    if (cm.mode === 'colors') {
+      const targets = t === 'ndi' ? [['border', 'Border (tally)'], ['bg', 'Background'], ['none', 'Don’t use it']] : t === 'button' ? [['bg', 'Background'], ['border', 'Border'], ['none', 'Don’t use it']] : [['fill', 'Fill / value color'], ['bg', 'Background'], ['border', 'Border'], ['none', 'Don’t use it']];
+      body.push(field('Companion background color goes to', select(w, 'companion.colorTarget', targets)));
+      body.push(check(w, 'companion.useText', 'Use Companion’s text color', { defTrue: true }));
+      if (t === 'button') body.push(check(w, 'companion.useLabel', 'Use Companion’s button text as my label'));
+      body.push(check(w, 'companion.ignoreBlack', 'Keep my colors while the Companion button is black (no feedback)', { defTrue: true }));
+    }
+    body.push(h('div', { class: 'hint' }, 'Variable rules below still apply on top of this.'));
+  }
+  return section('Companion appearance & feedbacks', cm.mode && cm.mode !== 'off', ...body);
+}
+
+// ---------------------------------------------------------------- fader / dial
+/** Copy text to the clipboard (falls back to a hidden textarea where the Clipboard API isn't allowed, e.g. plain-http iPads). */
+function copyText(t) {
+  const fallback = () => {
+    const ta = h('textarea', { value: t, style: { position: 'fixed', opacity: 0 } });
+    document.body.append(ta); ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).catch(fallback); else fallback();
+  toast(`Copied ${t}`);
+}
+function chip(t) {
+  return h('span', { class: 'copy-chip', title: 'Click to copy', onclick: (e) => { e.preventDefault(); copyText(t); } }, h('code', {}, t), h('span', { class: 'material-icons' }, 'content_copy'));
+}
+
+/** Step-by-step: make a Companion trigger react to this fader/dial's custom variable. */
+/** The Companion trigger set-up guide, in its own window. */
+function openTriggerGuide(w, noun, varName) {
+  const g = triggerGuide(w, noun, varName);
+  const body = h('div', { class: 'guide guide-modal' }, ...[...g.childNodes].filter((n) => n.tagName !== 'SUMMARY'));
+  modal({ title: `Set up Companion to use this ${noun}`, body, buttons: [{ label: 'Done', cls: 'primary' }] });
+}
+
+function triggerGuide(w, noun, varName) {
+  const v = varName || 'Dashboard_Fader_1';
+  const steps = [
+    [h('b', {}, 'Create the variable. '), 'In Companion open ', h('b', {}, 'Variables → Custom Variables'), ' and add one named ', chip(v), '. Set its startup value to where you want the gear to start (e.g. 0), and tick ', h('i', {}, 'Persist value'), ' if it should be remembered after a restart.'],
+    [h('b', {}, 'Add a trigger. '), 'Open ', h('b', {}, 'Triggers'), ' and click ', h('b', {}, 'Add Trigger'), '. Give it a name like “', v, ' → mixer”.'],
+    [h('b', {}, 'Event: '), 'under ', h('b', {}, 'Events'), ' add ', h('b', {}, 'On variable change'), ' and set ', h('i', {}, 'Variable to watch'), ' to ', chip('custom:' + v), '. This runs the trigger every time the ', noun, ' moves.'],
+    [h('b', {}, 'Condition: '), 'leave ', h('b', {}, 'Condition'), ' empty.'],
+    [h('b', {}, 'Action: '), 'under ', h('b', {}, 'Actions'), ' add your device’s action that sets the level — e.g. your console’s “Set fader level” / “Channel volume”, a lighting “Set intensity”, a camera “Set iris”. In its value field type ', chip(`$(custom:${v})`), '. If there’s a small toggle next to the field, switch it to ', h('i', {}, 'expression'), ' mode first.'],
+    [h('b', {}, 'Enable the trigger. '), 'New triggers start ', h('b', {}, 'disabled'), ' in Companion — switch it on.'],
+    [h('b', {}, 'Test. '), 'Move this ', noun, ' in Operate mode: the variable’s value in Companion changes and your gear follows.'],
+  ];
+  return h('details', { class: 'guide', open: !sessionStorage.getItem('guide.closed') ? true : undefined, ontoggle: (e) => sessionStorage.setItem('guide.closed', e.currentTarget.open ? '' : '1') },
+    h('summary', {}, h('span', { class: 'material-icons' }, 'school'), `Set up Companion to use this ${noun}`),
+    h('ol', {}, ...steps.map((parts) => h('li', {}, ...parts))),
+    h('div', { class: 'guide-tips' },
+      h('div', {}, h('b', {}, 'Match the range: '), 'set Min / Max in “Range & display” to the values your device expects — e.g. −90 … +10 for a console fader in dB, 0 … 100 for a percentage.'),
+      h('div', {}, h('b', {}, 'Stay in sync: '), 'to make the ', noun, ' follow changes made on the gear itself, put the device’s level variable (e.g. ', h('code', {}, '$(x32:ch_1_fader)'), ') in “Stay in sync”.'),
+      h('div', {}, h('b', {}, 'Slow device? '), 'tick “Only send when the finger lifts” above.'),
+      h('div', {}, h('b', {}, 'No trigger? '), 'instead choose “Also press a Companion button” above and give that button the device action that uses ', h('code', {}, `$(custom:${v})`), '.')));
+}
+
+function controlSection(w) {
+  const c = w.control;
+  const isF = w.type === 'fader' || w.type === 'strip';
+  const noun = isF ? 'fader' : 'dial';
+  const out = c.output || 'setVar';
+  const steps = c.steps || {};
+
+  // ---- plain-English summary of what this control will do
+  const summary = h('div', { class: 'ctl-summary' });
+  const varName = (c.varName || '').replace(/^custom:/, '');
+  const locTxt = (l) => (l ? `${l.page}/${l.row}/${l.col}` : '(not chosen)');
+  const lines = [];
+  if (out === 'setVar') lines.push(varName ? `Moving this ${noun} sets the Companion variable $(custom:${varName}) to a value from ${c.min ?? 0} to ${c.max ?? 100}${c.unit ? ' (' + c.unit.trim() + ')' : ''}.` : `Moving this ${noun} sets a Companion custom variable — type its name below.`);
+  if (out === 'rotate') lines.push(`Moving this ${noun} turns Companion button ${locTxt(c.loc)} — each step sends “rotate right” (up) or “rotate left” (down).`);
+  if (out === 'none') lines.push(`This ${noun} doesn’t send anything — it only displays a value.`);
+  if (out === 'setVar' && c.pressAfter && c.pressAfter !== 'none') lines.push(`Then it presses Companion button ${locTxt(c.loc)} ${c.pressAfter === 'change' ? 'after every change' : 'when you let go'}.`);
+  const fb = c.feedbackVar || (out === 'setVar' && varName ? 'custom:' + varName : '');
+  if (fb) lines.push(`When nobody is touching it, it follows $(${fb}) so it stays in sync with the gear.`);
+  if (steps.enabled) lines.push(`Step buttons on the ${steps.position || 'bottom'} ${(steps.mode || 'nudge') === 'rotate' ? `rotate Companion button ${locTxt(steps.useOwnLoc ? steps.loc : out === 'rotate' ? c.loc : null)} one step` : `nudge the value by ${steps.amount ?? (c.step || 1)}`}.`);
+  // one main sentence; the rest (follow / step buttons / press after) behind an ⓘ
+  const mainLines = lines.slice(0, out === 'setVar' && c.pressAfter && c.pressAfter !== 'none' ? 2 : 1);
+  summary.append(h('div', { class: 'ctl-summary-text' }, ...mainLines.map((l) => h('div', {}, l))));
+  if (lines.length > mainLines.length) summary.append(infoButton(lines.map((l) => h('div', { style: { marginBottom: '4px' } }, l))));
+
+  // ---- what it controls
+  const MODES = [
+    ['setVar', 'data_object', 'Variable', 'Sets a Companion custom variable.', 'Best for levels. The value goes into a custom variable that your Companion actions or triggers use.'],
+    ['rotate', 'rotate_right', 'Button', 'Turns a Companion button left / right.', 'Like a Stream Deck+ dial: each step of movement sends rotate left / right to one Companion button.'],
+    ['none', 'visibility', 'Display', 'Only shows a value.', 'Sends nothing — it just shows a value from Companion (choose it under “Stay in sync”).'],
+  ];
+  const modeSeg = h('div', { class: 'seg mode-seg' });
+  for (const [v, icon, label] of MODES) {
+    modeSeg.append(h('button', { class: out === v ? 'active' : '', onclick: (e) => { e.preventDefault(); edit(w, 'control.output', v, { rerender: true }); } },
+      h('span', { class: 'material-icons' }, icon), label));
+  }
+  const cur = MODES.find((m) => m[0] === out) || MODES[0];
+  const s1 = [modeSeg, h('div', { class: 'mode-desc' }, cur[3], infoButton(cur[4]))];
+  if (out === 'setVar') {
+    const guideBtn = h('button', { class: 'ib small-btn', title: 'Step-by-step: make Companion use this variable', onclick: (e) => { e.preventDefault(); openTriggerGuide(w, noun, varName); } },
+      h('span', { class: 'material-icons' }, 'school'), 'Setup steps');
+    s1.push(field('Custom variable', h('div', { class: 'row' }, text(w, 'control.varName', { varBtn: false, placeholder: 'e.g. mic1_level' }), guideBtn)));
+    s1.push(h('div', { class: 'grid2 compact' },
+      h('label', { class: 'field' }, h('span', {}, 'Then press a button'), select(w, 'control.pressAfter', [['none', 'No'], ['change', 'After each change'], ['release', 'On release']], { rerender: true })),
+      h('div', { class: 'field' }, h('span', {}, 'Sending'), check(w, 'control.sendOnRelease', 'Only on release'))));
+    if (c.pressAfter && c.pressAfter !== 'none') s1.push(locEditor(w, 'control.loc'));
+  }
+  if (out === 'rotate') {
+    s1.push(locEditor(w, 'control.loc', { test: 'rotate-right' }));
+    s1.push(h('div', { class: 'hint' }, 'In Companion, turn on “Enable rotary actions” for that button and give it rotate-left / rotate-right actions.'));
+    if (isF) s1.push(field('Value per step', number(w, 'control.rotateStep', { min: 0, step: 'any' })));
+    else s1.push(slider(w, 'control.pxPerTick', 'Finger travel per step', 4, 60, 1, 14, 'px'));
+  }
+
+  // ---- range & display
+  const s2 = [
+    h('div', { class: 'grid4' },
+      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'control.min')),
+      h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'control.max')),
+      h('label', { class: 'field' }, h('span', {}, 'Step'), number(w, 'control.step', { min: 0, step: 'any' })),
+      h('label', { class: 'field' }, h('span', {}, 'Decimals'), number(w, 'control.decimals', { min: 0, max: 6 }))),
+    field('Unit shown after the value', text(w, 'control.unit', { varBtn: false, placeholder: 'e.g. dB, %' })),
+    field('Response curve', seg(w, 'control.taper', [['linear', 'Linear'], ['log', 'Logarithmic'], ['console', 'Console (dB)']], { rerender: true })),
+  ];
+  const taper = c.taper || 'linear';
+  if (taper === 'linear') s2.push(h('div', { class: 'hint' }, 'Equal movement = equal change across the whole travel.'));
+  if (taper === 'log') {
+    s2.push(h('div', { class: 'hint' }, 'Audio taper: fine control at the bottom, faster toward the top — like a volume knob.'));
+    s2.push(slider(w, 'control.taperStrength', 'Curve strength', 0.5, 4, 0.1, 2));
+  }
+  if (taper === 'console') {
+    s2.push(h('div', { class: 'hint' }, 'Mixing-desk scale: 0 dB at ¾ travel, −10 at half, −30 at ¼. Use a dB range.'));
+    s2.push(h('button', { onclick: () => {
+      mutate(() => Object.assign(findWidget(w.id).control, { min: -90, max: 10, step: 0.5, decimals: 1, unit: ' dB' }), { source: 'inspector' });
+      render();
+    } }, 'Set range to −90 … +10 dB'));
+  }
+  s2.push(h('div', { class: 'row wrap' }, check(w, 'control.showValue', 'Show the value'), isF ? check(w, 'control.ticks', 'Show scale markings', { defTrue: true }) : null));
+
+  // ---- stay in sync
+  const s3 = [
+    h('div', { class: 'hint' }, `When you aren’t touching it, the ${noun} moves to this variable’s value — so if someone changes the level on the desk, the dashboard follows.`),
+    field('Follow this variable', varField(w, 'control.feedbackVar', out === 'setVar' && varName ? `blank = custom:${varName}` : 'connection:variable')),
+  ];
+
+  // ---- step buttons
+  const s4 = [check(w, 'control.steps.enabled', 'Show step buttons', { rerender: true }),
+    h('div', { class: 'hint' }, `Two buttons on the ${noun} for precise single steps — hold one to keep stepping.`)];
+  if (steps.enabled) {
+    s4.push(field('Where', seg(w, 'control.steps.position', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']], { rerender: true })));
+    s4.push(field('Icons', seg(w, 'control.steps.icons', [['arrows', '▲ ▼'], ['plusminus', '− +'], ['chevrons', '‹ ›'], ['rotate', '⟲ ⟳']])));
+    s4.push(field('Each press', seg(w, 'control.steps.mode', [['nudge', 'Nudges this value'], ['rotate', 'Rotates a Companion button']], { rerender: true })));
+    if ((steps.mode || 'nudge') === 'rotate') {
+      if (out === 'rotate') s4.push(check(w, 'control.steps.useOwnLoc', `Use a different button than the ${noun}’s`, { rerender: true }));
+      if (out !== 'rotate' || steps.useOwnLoc) {
+        if (!steps.useOwnLoc) steps.useOwnLoc = true;
+        s4.push(steps.loc ? locEditor(w, 'control.steps.loc', { test: 'rotate-right' }) : h('button', { onclick: () => edit(w, 'control.steps.loc', { page: 1, row: 0, col: 0 }, { rerender: true }) }, 'Choose the Companion button…'));
+      } else s4.push(h('div', { class: 'hint' }, `Uses the same Companion button as the ${noun} (${locTxt(c.loc)}).`));
+      s4.push(h('div', { class: 'hint' }, '▲ / + / › sends rotate right, ▼ / − / ‹ sends rotate left.'));
+    } else {
+      s4.push(field('Amount per press', number(w, 'control.steps.amount', { step: 'any', placeholder: String(c.step || 1) })));
+    }
+    s4.push(check(w, 'control.steps.repeat', 'Keep stepping while held', { defTrue: true }));
+  }
+
+  // ---- touch & feel
+  const s5 = [];
+  if (isF) {
+    if (w.type !== 'strip') s5.push(field('Orientation', seg(w, 'control.orientation', [['auto', 'Auto'], ['vertical', 'Vertical'], ['horizontal', 'Horizontal']])));
+    s5.push(field('Touch', seg(w, 'control.touchMode', [['relative', 'Drag from anywhere'], ['jump', 'Jump to finger']])));
+    s5.push(check(w, 'control.springBack', 'Spring back when released (T-bar / joystick style)', { rerender: true }));
+    if (c.springBack) s5.push(field('Spring back to', number(w, 'control.springTo', { step: 'any' })));
+  } else {
+    if (out !== 'rotate') s5.push(slider(w, 'control.dragRange', 'Drag distance for the full range', 40, 600, 10, 220, 'px'));
+    s5.push(check(w, 'control.tapPress', 'Tap the dial to press a Companion button', { rerender: true }));
+    if (c.tapPress) s5.push(locEditor(w, 'control.tapLoc'));
+  }
+
+  // on a channel strip, say plainly that these sections set up its fader
+  const P = w.type === 'strip' ? 'Fader: ' : '';
+  return h('div', {},
+    summary,
+    section(`${P}What it controls`, true, ...s1),
+    section(`${P}Range & display`, false, ...s2),
+    section(`${P}Stay in sync`, false, ...s3),
+    section(`${P}Step buttons`, !!steps.enabled, ...s4),
+    section(`${P}Touch & feel`, false, ...s5));
+}
+
+function meterSection(w) {
+  return section('Meter', true,
+    field('Variable to display', varField(w, 'control.var')),
+    h('div', { class: 'grid4' },
+      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'control.min')),
+      h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'control.max')),
+      h('label', { class: 'field' }, h('span', {}, 'Warn ≥'), number(w, 'control.warnAt', { step: 'any' })),
+      h('label', { class: 'field' }, h('span', {}, 'Peak ≥'), number(w, 'control.peakAt', { step: 'any' }))),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'field' }, h('span', {}, 'Decimals'), number(w, 'control.decimals', { min: 0, max: 6 })),
+      h('label', { class: 'field' }, h('span', {}, 'Unit'), text(w, 'control.unit', { varBtn: false }))),
+    field('Orientation', seg(w, 'control.orientation', [['auto', 'Auto'], ['vertical', 'Vertical'], ['horizontal', 'Horizontal']])),
+    pollRateField(w),
+    check(w, 'control.showValue', 'Show value'));
+}
+
+function pollRateField(w, path = 'control.pollMs') {
+  const global = parseInt(S.settings.pollInterval, 10) || 300;
+  const cur = () => parseInt(getPath(findWidget(w.id) || w, path), 10) || 0;
+  const label = h('span', { class: 'small' });
+  const slider = h('input', { type: 'range', min: 30, max: 1000, step: 10, value: cur() || global, 'data-unit': 'ms' });
+  slider._get = () => cur() || global;
+  const show = () => {
+    const ms = cur() || global;
+    label.textContent = `${cur() ? '' : 'Default — '}every ${ms} ms (${(1000 / ms).toFixed(ms < 100 ? 0 : 1)}× per second)`;
+  };
+  slider.addEventListener('input', () => { edit(w, path, parseInt(slider.value, 10)); show(); });
+  const reset = h('button', { title: `Use the global refresh rate from Settings (${global} ms)`, onclick: () => { edit(w, path, undefined); slider.value = global; show(); } }, 'Default');
+  show();
+  return h('div', { class: 'field' }, h('span', {}, 'Refresh rate (how often this meter reads Companion)'),
+    h('div', { class: 'row' }, slider, reset), label,
+    h('div', { class: 'hint' }, 'Left = faster / smoother. Very fast rates send more requests to Companion — 50–100 ms is plenty for audio meters.'));
+}
+
+// ---------------------------------------------------------------- style
+/** Background fill: one choice at a time — Solid, Gradient, Color Fade or None. */
+export const fillModeOf = (st) => (st.bgNone ? 'none' : st.fillMode === 'fade' || st.fillMode === 'liquid' ? st.fillMode : st.gradient ? 'gradient' : 'solid');
+// ---------------------------------------------------------------- page background (Solid / Gradient / Color Fade / Liquid Color)
+function pageBgControls(page) {
+  const mode = ['gradient', 'fade', 'liquid'].includes(page.bgMode) ? page.bgMode : 'solid';
+  const set = (fn, coalesce) => mutate(() => fn(S.dashboard.pages.find((p) => p.id === page.id) || page), { coalesce: coalesce ? coalesce + page.id : null, source: 'inspector' });
+  const swatch = (key, def, coalesce) => {
+    const inp = h('input', { type: 'color', value: toHex(page[key] || def) });
+    inp.addEventListener('input', () => set((p) => (p[key] = inp.value), 'pbg-' + key));
+    return inp;
+  };
+  const setMode = (m) => {
+    set((p) => {
+      if (m === 'solid') delete p.bgMode; else p.bgMode = m;
+      if (m !== 'solid') p.background ||= S.dashboard.canvas.background || '#0b0e13';
+      if (m === 'gradient') p.bg2 ||= '#1e293b';
+      if (m === 'fade' || m === 'liquid') { p.bg2 ||= '#2a1458'; p.bgSpeed = Math.min(60, p.bgSpeed ?? (m === 'liquid' ? 20 : 10)); }
+    });
+    render();
+  };
+  const seg = h('div', { class: 'seg fill-seg' }, ...[['solid', 'Solid'], ['gradient', 'Gradient'], ['fade', 'Color Fade'], ['liquid', 'Liquid Color']]
+    .map(([v, l]) => h('button', { class: v === mode ? 'active' : '', onclick: (e) => { e.preventDefault(); if (v !== mode) setMode(v); } }, l)));
+  const base = page.background || S.dashboard.canvas.background || '#0b0e13';
+  const reset = h('button', { title: 'Go back to the canvas colour (Settings → Canvas)', onclick: () => { set((p) => { for (const k of ['background', 'bgMode', 'bg2', 'bg3', 'bgSpeed', 'bgAngle']) delete p[k]; }); render(); } }, 'Use canvas color');
+  const out = [field('Page background', seg)];
+  if (mode === 'solid') out.push(field('Colour', h('div', { class: 'row' }, swatch('background', base), reset)));
+  if (mode === 'gradient') {
+    const dir = h('select', {}, ...PAGE_BG_DIRS.map(([v, l]) => h('option', { value: v }, l)));
+    dir.value = page.bgAngle || '180deg';
+    dir.addEventListener('change', () => set((p) => (p.bgAngle = dir.value)));
+    out.push(field('From / to', h('div', { class: 'row' }, swatch('background', base), swatch('bg2', '#1e293b'))), field('Direction', dir));
+  }
+  if (mode === 'fade' || mode === 'liquid') {
+    const third = !!page.bg3;
+    out.push(field('Colours', h('div', { class: 'row' }, swatch('background', base), swatch('bg2', '#2a1458'), third ? swatch('bg3', '#08333f') : null,
+      h('button', { class: 'fade-third', title: third ? 'Two colours only' : 'Add a third colour', onclick: (e) => { e.preventDefault(); set((p) => { if (third) delete p.bg3; else p.bg3 = '#08333f'; }); render(); } }, third ? '✕ 3rd' : '＋ 3rd colour'))));
+    const defSpeed = mode === 'liquid' ? 20 : 10;
+    const cur = () => Math.min(60, (S.dashboard.pages.find((p) => p.id === page.id) || page).bgSpeed ?? defSpeed);
+    const val = h('span', { class: 'slider-val' });
+    const show = () => (val.textContent = `${Math.round(cur() * 10) / 10} s`);
+    const r = h('input', { type: 'range', min: 1, max: 60, step: 0.5, value: cur(), 'data-unit': 's' });
+    r._get = cur;
+    r.addEventListener('input', () => { set((p) => (p.bgSpeed = parseFloat(r.value)), 'pbg-speed'); show(); });
+    r.addEventListener('dblclick', () => { set((p) => (p.bgSpeed = defSpeed)); r.value = defSpeed; show(); });
+    show();
+    out.push(h('div', { class: 'field' }, h('span', {}, mode === 'liquid' ? 'Flow speed (one full round)' : 'Fade speed (one full round)'), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fast'), r, h('span', { class: 'small muted' }, 'Slow'), val)));
+    out.push(h('div', { class: 'hint' }, mode === 'liquid'
+      ? 'Pools of these colours drift and blend under flowing “liquid glass” ridges, behind everything on this page. Darker colours keep buttons easy to read; a slower speed is calmer.'
+      : `The whole page background slowly fades ${third ? '1 → 2 → 3 →' : '1 → 2 →'} back to 1, over and over.`));
+  }
+  if (mode !== 'solid') out.push(h('div', { class: 'row' }, reset));
+  return out;
+}
+
+function fillControls(w) {
+  const st = w.style || (w.style = {});
+  const mode = fillModeOf(st);
+  const setMode = (m) => {
+    mutate(() => {
+      const s2 = findWidget(w.id).style;
+      s2.bgNone = m === 'none';
+      s2.gradient = m === 'gradient';
+      if (m === 'fade' || m === 'liquid') {
+        s2.fillMode = m;
+        s2.fade2 ||= '#7c3aed'; // a clearly different second colour, so the animation shows straight away
+        s2.fadeSpeed = Math.min(60, s2.fadeSpeed ?? (m === 'liquid' ? 12 : 6));
+      } else delete s2.fillMode;
+      if (m === 'gradient' && !s2.bg2) s2.bg2 = '#0f131a';
+    }, { source: 'inspector' });
+    render();
+  };
+  const opts = [['solid', 'Solid'], ['gradient', 'Gradient'], ['fade', 'Color Fade'], ['liquid', 'Liquid Color'], ['none', 'None']];
+  const segEl = h('div', { class: 'seg fill-seg' }, ...opts.map(([v, l]) => h('button', { class: v === mode ? 'active' : '', onclick: (e) => { e.preventDefault(); if (v !== mode) setMode(v); } }, l)));
+  const out = [field('Background fill', segEl)];
+  if (mode === 'solid') out.push(field('Colour', color(w, 'style.bg')));
+  if (mode === 'gradient') out.push(field('Top colour / bottom colour', color(w, 'style.bg'), color(w, 'style.bg2')));
+  if (mode === 'fade' || mode === 'liquid') {
+    const third = !!st.fade3;
+    const defSpeed = mode === 'liquid' ? 12 : 6;
+    out.push(field('Colours', color(w, 'style.bg'), color(w, 'style.fade2', '#7c3aed'),
+      third ? color(w, 'style.fade3', '#06b6d4') : null,
+      h('button', { class: 'fade-third', title: third ? 'Fade between two colours only' : 'Add a third colour to the fade', onclick: (e) => { e.preventDefault(); edit(w, 'style.fade3', third ? undefined : '#06b6d4', { rerender: true }); } }, third ? '✕ 3rd' : '＋ 3rd colour')));
+    // speed: seconds for one full round through the colours (left = fast)
+    const val = h('span', { class: 'slider-val' });
+    const cur = () => Math.min(60, getPath(findWidget(w.id) || w, 'style.fadeSpeed') ?? defSpeed);
+    const show = () => (val.textContent = `${Math.round(cur() * 10) / 10} s`);
+    const r = h('input', { type: 'range', min: 1, max: 60, step: 0.5, value: cur(), 'data-unit': 's' });
+    r._get = cur;
+    r.addEventListener('input', () => { edit(w, 'style.fadeSpeed', parseFloat(r.value)); show(); });
+    r.addEventListener('dblclick', () => { edit(w, 'style.fadeSpeed', defSpeed); r.value = defSpeed; show(); });
+    show();
+    out.push(h('div', { class: 'field' }, h('span', {}, mode === 'liquid' ? 'Flow speed (one full round)' : 'Fade speed (one full round)'), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fast'), r, h('span', { class: 'small muted' }, 'Slow'), val)));
+    out.push(h('div', { class: 'hint' }, mode === 'liquid'
+      ? 'Pools of these colours drift and blend into each other under flowing, embossed “liquid glass” ridges. Colour 1 is the base. A Companion colour or a rule that sets the background takes over while it applies.'
+      : `The background slowly fades ${third ? '1 → 2 → 3 →' : '1 → 2 →'} back to 1, over and over. A Companion colour or a rule that sets the background takes over while it applies.`));
+  }
+  if (mode === 'none') out.push(h('div', { class: 'hint' }, 'No background: whatever is behind the widget shows through.'));
+  return out;
+}
+
+function styleSection(w) {
+  const st = w.style || (w.style = {});
+  const t = w.type;
+  const shapes = h('div', { class: 'shape-picker' });
+  for (const sh of SHAPES) {
+    const sw = h('span', { class: 'shape-sw', style: SHAPE_CSS(sh) });
+    if (sh === 'circle') sw.style.width = '18px';
+    shapes.append(h('button', { class: (st.shape || 'rounded') === sh ? 'active' : '', title: sh, onclick: () => edit(w, 'style.shape', sh, { rerender: true }) }, sw));
+  }
+  const body = [field('Shape', shapes)];
+  if ((st.shape || 'rounded') === 'rounded') body.push(slider(w, 'style.radius', 'Corner radius', 0, 80, 1, 12, 'px'));
+  body.push(subhead('Fill'));
+  body.push(...fillControls(w));
+  if (t === 'strip') body.push(field('Meter normal / warn / peak', color(w, 'style.meterFill', '#22c55e'), color(w, 'style.warn', '#f59e0b'), color(w, 'style.peak', '#ef4444')));
+  if (t === 'status') body.push(field('OK / warning / problem colours', color(w, 'style.ok', '#22c55e'), color(w, 'style.warn', '#f59e0b'), color(w, 'style.peak', '#ef4444')));
+  if (t === 'checklist') body.push(field('Tick / progress colour', color(w, 'style.fill', '#22c55e')));
+  if (t === 'switch') body.push(field('Off track / on colour / knob', color(w, 'style.track'), color(w, 'style.fill'), color(w, 'style.thumb')));
+  if (t === 'fader' || t === 'dial' || t === 'joystick' || t === 'zoom' || t === 'strip') {
+    if (t === 'joystick') body.push(field('Ring / knob colours', color(w, 'style.track'), color(w, 'style.thumb')));
+    else body.push(field('Track / fill / knob colours', color(w, 'style.track'), color(w, 'style.fill'), color(w, 'style.thumb')));
+  }
+  if (t === 'meter') body.push(field('Background / normal / warn / peak', color(w, 'style.track'), color(w, 'style.fill'), color(w, 'style.warn'), color(w, 'style.peak')));
+  body.push(subhead('Border & finish'));
+  body.push(field('Border colour / width', color(w, 'style.border'), number(w, 'style.borderWidth', { min: 0, max: 30 })));
+  body.push(check(w, 'style.shadow', 'Drop shadow'));
+  body.push(slider(w, 'style.opacity', 'Whole widget opacity', 0.1, 1, 0.05, 1));
+  return section('Widget Style', false, ...body);
+}
+
+// ---------------------------------------------------------------- rules
+function rulesSection(w) {
+  w.rules ||= [];
+  const t = w.type;
+  const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+  w.rules.forEach((r, i) => list.append(ruleEditor(w, r, i)));
+  const add = h('button', { onclick: () => {
+    mutate(() => findWidget(w.id).rules.push({ var: '', op: 'eq', value: '1', set: { bg: '#16a34a' } }), { source: 'inspector' });
+    render();
+  } }, '＋ Add rule');
+  return section(`Variable rules${w.rules.length ? ` (${w.rules.length})` : ''}`, w.rules.length > 0,
+    h('div', { class: 'hint' }, `Change how this ${TYPES[t].toLowerCase()} looks${t === 'button' || t === 'fader' || t === 'dial' ? ' or what it does' : ''} based on Companion variable values. Later rules win.`),
+    list, add);
+}
+
+function ruleEditor(w, r, i) {
+  const p = `rules.${i}`;
+  const t = w.type;
+  const badge = h('span', { class: 'rule-state' });
+  const upd = () => {
+    const rule = findWidget(w.id)?.rules?.[i];
+    const on = rule && rule.var && testRule(rule);
+    badge.textContent = on ? 'ACTIVE' : 'inactive';
+    badge.classList.toggle('on', !!on);
+  };
+  liveUpdaters.push(upd);
+  const valueInput = text(w, `${p}.value`, { placeholder: 'value' });
+  const opSel = select(w, `${p}.op`, OPS, {});
+  opSel.addEventListener('change', () => { valueInput.style.display = ['truthy', 'falsy'].includes(opSel.value) ? 'none' : ''; upd(); });
+  valueInput.style.display = ['truthy', 'falsy'].includes(r.op) ? 'none' : '';
+  valueInput.addEventListener('input', upd);
+  const vf = varField(w, `${p}.var`);
+  vf.addEventListener('input', upd);
+
+  const effects = [];
+  const eff = (key, label, makeInput, def) => {
+    const on = r.set && key in r.set;
+    const cb = h('input', { type: 'checkbox', checked: on });
+    const inputWrap = h('div', { style: { opacity: on ? 1 : 0.4 } }, makeInput());
+    cb.addEventListener('change', () => {
+      edit(w, `${p}.set.${key}`, cb.checked ? def : undefined, { rerender: true });
+    });
+    effects.push(h('div', { class: 'effect' }, cb, h('span', {}, label), inputWrap));
+  };
+  const colorIn = (key, def) => () => { const c = h('input', { type: 'color', value: toHex(r.set?.[key] ?? def) }); c.addEventListener('input', () => r.set && key in r.set && edit(w, `${p}.set.${key}`, c.value)); return c; };
+  const textIn = (key) => () => { const c = h('input', { value: r.set?.[key] ?? '' }); c.addEventListener('input', () => r.set && key in r.set && edit(w, `${p}.set.${key}`, c.value)); return c; };
+  eff('bg', 'Background', colorIn('bg', '#16a34a'), '#16a34a');
+  eff('fg', 'Text color', colorIn('fg', '#ffffff'), '#ffffff');
+  eff('border', 'Border', colorIn('border', '#facc15'), '#facc15');
+  if (t === 'fader' || t === 'dial' || t === 'meter' || t === 'switch') eff('fill', t === 'switch' ? 'ON colour' : 'Fill color', colorIn('fill', '#ef4444'), '#ef4444');
+  eff('label', 'Label text', textIn('label'), w.label || '');
+  if (t === 'button') eff('icon', 'Icon', () => {
+    const b = h('button', { style: { display: 'flex', gap: '6px', alignItems: 'center' }, onclick: (e) => { e.preventDefault(); if (!(r.set && 'icon' in r.set)) return; iconPicker(b, (v) => edit(w, `${p}.set.icon`, v, { rerender: true })); } }, iconPreview(r.set?.icon ?? ''), 'Choose…');
+    b.firstChild.style.cssText = 'width:26px;height:26px;font-size:16px';
+    return b;
+  }, 'mi:circle');
+  eff('opacity', 'Opacity', () => { const c = h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: r.set?.opacity ?? 0.5 }); c.addEventListener('input', () => r.set && 'opacity' in r.set && edit(w, `${p}.set.opacity`, parseFloat(c.value))); return c; }, 0.5);
+  eff('blink', 'Blink', () => h('span', { class: 'muted small' }, 'flash on/off'), true);
+  eff('hidden', 'Hide', () => h('span', { class: 'muted small' }, 'hide in operate mode'), true);
+  if (t === 'button' || t === 'fader' || t === 'dial' || t === 'switch') eff('disabled', 'Disable', () => h('span', { class: 'muted small' }, 'grey out, ignore touches'), true);
+  const locRule = (t === 'button' || t === 'fader' || t === 'dial');
+  if (locRule) eff('loc', 'Other button', () => h('span', { class: 'muted small' }, 'send to a different Companion button'), { ...((w.actions || []).find((a) => a.loc)?.loc || w.control?.loc || { page: 1, row: 0, col: 0 }) });
+
+  const moveBtn = (d, l) => h('button', { disabled: i + d < 0 || i + d >= w.rules.length, onclick: () => { mutate(() => { const rs = findWidget(w.id).rules; const [x] = rs.splice(i, 1); rs.splice(i + d, 0, x); }); render(); } }, l);
+  upd();
+  return h('div', { class: 'rule' },
+    h('div', { class: 'rule-head' }, h('span', {}, `Rule ${i + 1}`), badge,
+      h('div', { class: 'row', style: { flex: 'none' } }, moveBtn(-1, '↑'), moveBtn(1, '↓'),
+        h('button', { class: 'danger', onclick: () => { mutate(() => findWidget(w.id).rules.splice(i, 1)); render(); } }, '✕'))),
+    h('span', { class: 'small muted' }, 'When variable'), vf,
+    h('div', { class: 'row' }, opSel, valueInput),
+    h('span', { class: 'small muted' }, 'then:'),
+    ...effects,
+    r.set && r.set.loc ? locEditor(w, `${p}.set.loc`) : null);
+}
+
+
+// ---------------------------------------------------------------- booth helper widgets
+/** Number input for a time stored in seconds, shown as minutes (decimals allowed). */
+function minutes(w, path, { placeholder = '' } = {}) {
+  const cur = getPath(w, path);
+  const input = h('input', { type: 'number', min: 0, step: 0.5, placeholder, value: cur == null ? '' : +(cur / 60).toFixed(2) });
+  input.addEventListener('input', () => {
+    const v = parseFloat(input.value);
+    edit(w, path, input.value === '' ? undefined : Number.isFinite(v) ? Math.round(v * 60) : getPath(w, path));
+  });
+  return input;
+}
+/** Move / remove buttons for one row of a list editor. */
+function listRowTools(w, path, i, len) {
+  const move = (d) => { mutate(() => { const a = getPath(findWidget(w.id), path); const [x] = a.splice(i, 1); a.splice(i + d, 0, x); }, { source: 'inspector' }); render(); };
+  return h('div', { class: 'list-tools' },
+    h('button', { title: 'Move up', disabled: i === 0, onclick: () => move(-1) }, h('span', { class: 'material-icons' }, 'arrow_upward')),
+    h('button', { title: 'Move down', disabled: i === len - 1, onclick: () => move(1) }, h('span', { class: 'material-icons' }, 'arrow_downward')),
+    h('button', { title: 'Remove', class: 'danger', onclick: () => { mutate(() => getPath(findWidget(w.id), path).splice(i, 1), { source: 'inspector' }); render(); } }, h('span', { class: 'material-icons' }, 'close')));
+}
+
+// ---- channel strip
+function stripSection(w) {
+  const sp = w.strip || (w.strip = {});
+  const m = sp.meter || {};
+  const meter = [check(w, 'strip.meter.enabled', 'Show a level meter beside the fader', { defTrue: true, rerender: true })];
+  if (m.enabled !== false) {
+    meter.push(field('Meter variable', varField(w, 'strip.meter.var')));
+    meter.push(h('div', { class: 'grid4' },
+      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'strip.meter.min')),
+      h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'strip.meter.max')),
+      h('label', { class: 'field' }, h('span', {}, 'Warn ≥'), number(w, 'strip.meter.warnAt', { step: 'any' })),
+      h('label', { class: 'field' }, h('span', {}, 'Peak ≥'), number(w, 'strip.meter.peakAt', { step: 'any' }))));
+    meter.push(pollRateField(w, 'strip.meter.pollMs'));
+  }
+  const btnCfg = (k, noun) => {
+    const b = sp[k] || {};
+    const out = [check(w, `strip.${k}.enabled`, `Show ${/^[aeiouAEIOU]|^ON$/.test(noun) ? 'an' : 'a'} ${noun} button`, { rerender: true })];
+    if (!b.enabled) return out;
+    if (k === 'mute') {
+      // ON key or MUTE key — switching also swaps the default text and colour
+      const seg = h('div', { class: 'seg' });
+      for (const [v, l] of [['on', 'Channel ON (lit = on)'], ['mute', 'MUTE (lit = muted)']]) {
+        seg.append(h('button', { class: (b.meaning || 'mute') === v ? 'active' : '', onclick: () => {
+          mutate(() => {
+            const x = findWidget(w.id).strip.mute;
+            const wasDefault = !x.label || x.label === 'ON' || x.label === 'MUTE';
+            x.meaning = v;
+            if (wasDefault) { x.label = v === 'on' ? 'ON' : 'MUTE'; x.color = v === 'on' ? '#16a34a' : '#dc2626'; }
+          }, { source: 'inspector' });
+          render();
+        } }, l));
+      }
+      out.push(field('This button is', seg));
+    }
+    out.push(h('div', { class: 'hint' }, 'Its text, colours, size and shape are on the Appearance tab.'));
+    out.push(field('Tapping it', seg(w, `strip.${k}.action`, [['press', 'Presses a Companion button'], ['toggleVar', 'Toggles a variable']], { rerender: true })));
+    if ((b.action || 'press') === 'press') out.push(locEditor(w, `strip.${k}.loc`));
+    else out.push(h('div', { class: 'grid3' },
+      h('label', { class: 'field' }, h('span', {}, 'Custom variable'), text(w, `strip.${k}.varName`, { varBtn: false, placeholder: `ch1_${k}` })),
+      h('label', { class: 'field' }, h('span', {}, 'On value'), text(w, `strip.${k}.onValue`, { varBtn: false, placeholder: '1' })),
+      h('label', { class: 'field' }, h('span', {}, 'Off value'), text(w, `strip.${k}.offValue`, { varBtn: false, placeholder: '0' }))));
+    out.push(field('Show it lit from', seg(w, `strip.${k}.stateFrom`, [['button', 'A Companion feedback'], ['var', 'A variable'], ['none', 'Never']], { rerender: true })));
+    if (b.stateFrom === 'button') {
+      const press = (b.action || 'press') === 'press';
+      out.push(h('div', { class: 'hint' }, 'Companion shows feedbacks by changing how a button looks (e.g. your DM7 “channel on” feedback turns a button red). This reads that look live — so point it at a Companion button that has the feedback.'));
+      if (press) out.push(check(w, `strip.${k}.fbOther`, 'The feedback is on a different button than the one it presses', { rerender: true }));
+      if (!press || b.fbOther) {
+        if (!b.fbLoc) b.fbLoc = { ...(b.loc || { page: 1, row: 0, col: 0 }) };
+        out.push(locEditor(w, `strip.${k}.fbLoc`));
+      }
+      out.push(...feedbackControls(w, `strip.${k}`, () => feedbackBtnLoc(findWidget(w.id)?.strip?.[k])));
+    }
+    if (b.stateFrom === 'var') out.push(field('Variable', varField(w, `strip.${k}.var`)), field('Lit when it equals (blank = any “on” value)', text(w, `strip.${k}.onValue`, { varBtn: false, placeholder: '1 / true / On' })));
+    return out.filter(Boolean);
+  };
+  return h('div', {},
+    section('Meter', m.enabled !== false, ...meter),
+    section(sp.mute?.meaning === 'on' ? 'ON button' : 'Mute button', !!sp.mute?.enabled, ...btnCfg('mute', sp.mute?.meaning === 'on' ? 'ON' : 'mute')),
+    section('Solo button', !!sp.solo?.enabled, ...btnCfg('solo', 'solo')));
+}
+
+// ---- status board
+const STATUS_KINDS = [['connection', 'Companion connection'], ['ping', 'Network device (ping)'], ['var', 'Companion variable'], ['button', 'Companion feedback (on a button)'], ['companion', 'Companion itself']];
+let connList = null;
+async function companionConnections(force) {
+  if (!connList || force) connList = api('/api/companion/connections').then((r) => r.connections || []).catch(() => []);
+  return connList;
+}
+/** Live preview + "counts as on when…" options for reading a feedback from a Companion button's look. */
+function feedbackControls(w, base, getLoc) {
+  const cfg = () => getPath(findWidget(w.id) || w, base) || {};
+  const mode = cfg().litWhen || 'lit';
+  const thumb = h('div', { class: 'fb-thumb' });
+  const info = h('div', { class: 'fb-info' });
+  const upd = () => {
+    const l = getLoc();
+    const st = l ? S.buttons[`${l.page}/${l.row}/${l.col}`] : null;
+    thumb.innerHTML = '';
+    if (st?.image) thumb.append(h('img', { src: st.image }));
+    else thumb.style.background = st?.color || '#000';
+    const on = feedbackOn(cfg(), st);
+    info.innerHTML = '';
+    info.append(
+      st ? h('div', {}, 'Colour now ', h('span', { class: 'fb-swatch', style: { background: st.color || '#000' } }), ' ', h('code', {}, st.color || '—'), st.text ? h('span', { class: 'muted' }, ` · “${st.text}”`) : null)
+        : h('div', { class: 'muted' }, l ? 'Waiting for the button’s look from Companion… (saves first, then appears)' : 'Choose the button above.'),
+      h('div', {}, 'Right now: ', h('b', { class: on ? 'fb-on' : 'fb-off' }, on == null ? '—' : on ? 'ON (lit)' : 'OFF')));
+  };
+  liveUpdaters.push(upd);
+  upd();
+  const grab = (key) => h('button', { onclick: () => {
+    const l = getLoc();
+    const st = l && S.buttons[`${l.page}/${l.row}/${l.col}`];
+    if (!st?.color) return toast('No live look from that button yet');
+    edit(w, `${base}.${key}`, st.color, { rerender: true });
+  } }, 'Use its colour now');
+  const out = [
+    h('div', { class: 'fb-preview' }, thumb, info),
+    field('Counts as on when the button', seg(w, `${base}.litWhen`, [['lit', 'Is lit'], ['color', 'Is a colour'], ['notColor', 'Isn’t its off colour'], ['text', 'Shows text']], { rerender: true })),
+  ];
+  if (mode === 'lit') out.push(h('div', { class: 'hint' }, 'On whenever its background isn’t black.'));
+  if (mode === 'color') out.push(field('On colour', color(w, `${base}.litColor`, '#ff0000'), grab('litColor')), h('div', { class: 'hint' }, 'Turn the thing on (e.g. mute the channel), then tap “Use its colour now”. Close shades count too.'));
+  if (mode === 'notColor') out.push(field('Off colour', color(w, `${base}.offColor`, '#000000'), grab('offColor')), h('div', { class: 'hint' }, 'For buttons that are grey (not black) when off: with it off, tap “Use its colour now” — any other colour counts as on.'));
+  if (mode === 'text') out.push(field('On when its text contains', text(w, `${base}.litText`, { varBtn: false, placeholder: 'e.g. MUTED' })));
+  return out;
+}
+function statusSection(w) {
+  const c = w.status || (w.status = {});
+  c.items ||= [];
+  const list = h('div', { class: 'item-list' });
+  c.items.forEach((it, i) => {
+    const p = `status.items.${i}`;
+    const badge = h('span', { class: 'st-badge' });
+    const upd = () => {
+      const cur = findWidget(w.id)?.status?.items?.[i];
+      if (!cur) return;
+      const r = statusOf(cur);
+      badge.textContent = r.state === 'ok' ? 'OK' : r.state === 'bad' ? (cur.severity === 'warn' ? 'WARNING' : 'PROBLEM') : '—';
+      badge.className = 'st-badge ' + (r.state === 'bad' && cur.severity === 'warn' ? 'warn' : r.state);
+      if (r.text) badge.textContent += ' · ' + r.text;
+    };
+    liveUpdaters.push(upd);
+    upd();
+    const rows = [
+      h('div', { class: 'item-head' }, text(w, `${p}.name`, { varBtn: false, placeholder: 'Name, e.g. Projector 1' }), badge, listRowTools(w, 'status.items', i, c.items.length)),
+      field('Check', select(w, `${p}.kind`, STATUS_KINDS, { rerender: true })),
+    ];
+    if (it.kind === 'ping') rows.push(h('div', { class: 'grid2' },
+      h('label', { class: 'field' }, h('span', {}, 'IP address or host name'), text(w, `${p}.host`, { varBtn: false, placeholder: '192.168.1.50' })),
+      h('label', { class: 'field' }, h('span', {}, 'Port (optional)'), number(w, `${p}.port`, { min: 1, max: 65535, placeholder: 'ping' }))));
+    if (it.kind === 'ping') rows.push(h('div', { class: 'hint' }, 'Without a port it pings the device. With a port (e.g. 80 for a web page, 4352 for PJLink projectors) it checks that port answers.'));
+    if (it.kind === 'var') {
+      rows.push(varField(w, `${p}.var`));
+      const opSel = select(w, `${p}.op`, OPS);
+      const val = text(w, `${p}.value`, { varBtn: false, placeholder: 'value' });
+      rows.push(field('OK when the value', opSel, val));
+      rows.push(check(w, `${p}.showValue`, 'Show the value', { defTrue: true }));
+    }
+    if (it.kind === 'button') {
+      rows.push(locEditor(w, `${p}.loc`));
+      rows.push(...feedbackControls(w, p, () => findWidget(w.id)?.status?.items?.[i]?.loc));
+      rows.push(check(w, `${p}.invert`, 'OK when it is NOT on (for a button whose feedback lights up on errors)'));
+    }
+    if (it.kind === 'connection') {
+      const sel = h('select', {}, h('option', { value: '' }, 'Loading connections…'));
+      companionConnections().then((list) => {
+        sel.innerHTML = '';
+        sel.append(h('option', { value: '' }, 'Choose a connection…'));
+        for (const c of list) sel.append(h('option', { value: c.label }, c.label + (c.enabled ? '' : ' (disabled)')));
+        if (it.connection && !list.some((c) => c.label === it.connection)) sel.append(h('option', { value: it.connection }, it.connection));
+        sel.value = it.connection || '';
+      });
+      sel.addEventListener('change', () => {
+        mutate(() => {
+          const t = findWidget(w.id).status.items[i];
+          t.connection = sel.value;
+          t.var = sel.value ? `internal:connection_${sel.value}_status` : '';
+          if (!t.name) t.name = sel.value.replace(/_/g, ' ');
+        }, { source: 'inspector' });
+        render();
+      });
+      rows.push(sel, h('div', { class: 'hint' }, 'Green when Companion says the connection is OK, red when it has an error (the same status as Companion’s Connections page).'));
+    }
+    if (it.kind === 'companion') rows.push(h('div', { class: 'hint' }, 'Green while this dashboard can reach Companion.'));
+    rows.push(field('When it fails, show', seg(w, `${p}.severity`, [['error', 'A problem (red)'], ['warn', 'A warning (amber)']])));
+    list.append(h('div', { class: 'item-card' }, ...rows));
+  });
+  const add = (kind, extra = {}) => { mutate(() => findWidget(w.id).status.items.push({ id: uid('s'), name: '', kind, ...extra }), { source: 'inspector' }); render(); };
+  return h('div', {},
+    section('Items', true, list,
+      h('div', { class: 'row wrap' },
+        h('button', { onclick: () => add('ping', { name: 'Device', host: '' }) }, '＋ Network device'),
+        h('button', { onclick: () => add('var', { op: 'truthy', var: '' }) }, '＋ Variable'),
+        h('button', { onclick: () => add('connection', { connection: '', var: '' }) }, '＋ Companion connection'),
+        h('button', { onclick: () => add('button', { loc: { page: 1, row: 0, col: 0 } }) }, '＋ Feedback'),
+        h('button', { title: 'One light for every enabled Companion connection', onclick: async () => {
+          const list = (await companionConnections(true)).filter((c) => c.enabled);
+          if (!list.length) return toast('Couldn’t read the connection list from Companion');
+          const have = new Set((findWidget(w.id).status.items || []).map((x) => x.connection).filter(Boolean));
+          const fresh = list.filter((c) => !have.has(c.label));
+          mutate(() => findWidget(w.id).status.items.push(...fresh.map((c) => ({ id: uid('s'), kind: 'connection', name: c.label.replace(/_/g, ' '), connection: c.label, var: `internal:connection_${c.label}_status` }))), { source: 'inspector' });
+          toast(`Added ${fresh.length} connection${fresh.length === 1 ? '' : 's'}`);
+          render();
+        } }, '＋ All Companion connections')),
+      h('div', { class: 'hint' }, 'Tip: $(internal:instance_errors) counts Companion connections with errors — “OK when = 0” makes one light for all of them.')),
+    section('Layout', true,
+      field('Arrange', seg(w, 'status.layout', [['grid', 'Tiles'], ['list', 'List']], { rerender: true })),
+      tileSizeControls(w),
+      check(w, 'status.showSummary', 'Show “All good / 2 problems” in the title bar', { defTrue: true }),
+      field('Check network devices every (seconds)', number(w, 'status.pingEvery', { min: 3, max: 600, placeholder: '10' }))));
+}
+
+// ---- checklist / notes
+function checklistSection(w) {
+  const c = w.list || (w.list = {});
+  c.items ||= [];
+  const mode = c.mode || 'checklist';
+  const out = [section('Type', true, field('This is a', seg(w, 'list.mode', [['checklist', 'Checklist'], ['notes', 'Notes']], { rerender: true })))];
+  if (mode === 'notes') {
+    const area = h('textarea', { rows: 8, placeholder: 'Notes everyone sees…' });
+    area.value = S.shared[w.id]?.text ?? c.text ?? '';
+    let tmr;
+    area.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => liveOp(w.id, { op: 'text', text: area.value }), 500); });
+    out.push(section('Notes', true, area, h('div', { class: 'hint' }, 'Anyone can type here, or on the widget itself in Operate mode — every screen sees the same notes.')));
+    return h('div', {}, ...out);
+  }
+  const list = h('div', { class: 'item-list' });
+  c.items.forEach((it, i) => list.append(h('div', { class: 'item-row' }, text(w, `list.items.${i}.text`, { varBtn: false, placeholder: 'Item' }), listRowTools(w, 'list.items', i, c.items.length))));
+  const addOne = h('button', { onclick: () => { mutate(() => findWidget(w.id).list.items.push({ id: uid('c'), text: '' }), { source: 'inspector' }); render(); } }, '＋ Add item');
+  const bulk = h('textarea', { rows: 3, placeholder: 'Or paste several items, one per line…' });
+  const addMany = h('button', { onclick: () => {
+    const lines = bulk.value.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (!lines.length) return;
+    mutate(() => findWidget(w.id).list.items.push(...lines.map((text) => ({ id: uid('c'), text }))), { source: 'inspector' });
+    render();
+  } }, 'Add these lines');
+  out.push(section('Items', true, list, addOne, bulk, addMany));
+  const day = select(w, 'list.resetDay', ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => [i, d]));
+  day.addEventListener('change', () => edit(w, 'list.resetDay', parseInt(day.value, 10)));
+  const time = timeField({ value: c.resetTime || '06:00', onChange: (v) => edit(w, 'list.resetTime', v) });
+  const resetRows = [field('Untick everything automatically', seg(w, 'list.reset', [['never', 'Never'], ['daily', 'Every day'], ['weekly', 'Every week']], { rerender: true }))];
+  if (c.reset === 'weekly') resetRows.push(field('On', day, time));
+  if (c.reset === 'daily') resetRows.push(field('At', time));
+  resetRows.push(h('button', { onclick: () => liveOp(w.id, { op: 'reset' }) }, h('span', { class: 'material-icons' }, 'restart_alt'), ' Untick all now'));
+  resetRows.push(check(w, 'list.showProgress', 'Show a progress bar', { defTrue: true }));
+  resetRows.push(h('div', { class: 'hint' }, 'Ticks are shared: tick an item on one iPad and it’s ticked everywhere. Tap ↺ on the widget to untick all.'));
+  out.push(section('Resetting', true, ...resetRows));
+  return h('div', {}, ...out);
+}
+
+// ---- webpage
+function webSection(w) {
+  const c = w.web || (w.web = {});
+  return section('Webpage', true,
+    field('Web address', text(w, 'web.url', { placeholder: 'e.g. 192.168.1.50:1025/stage or https://…' })),
+    h('div', { class: 'row' }, h('button', { onclick: () => { const u = String(c.url || '').trim(); if (u) window.open(/^https?:/i.test(u) ? u : 'http://' + u, '_blank'); } }, 'Open in a new tab')),
+    h('div', { class: 'hint' }, 'Good for ProPresenter stage displays, Planning Center Live, OBS or vMix web controls, a projector’s web page or a weather radar. Some websites refuse to be shown inside other pages — if it stays blank, that site doesn’t allow it.'),
+    slider(w, 'web.zoom', 'Zoom', 0.25, 2, 0.05, 1, '×'),
+    check(w, 'web.interactive', 'Allow touching / clicking inside the page (Operate mode)', { defTrue: true }),
+    check(w, 'web.showReload', 'Show a reload button in the corner', { defTrue: true }),
+    field('Reload automatically every (seconds; 0 = never)', number(w, 'web.refresh', { min: 0, max: 86400, placeholder: '0' })));
+}
+
+
+// ---- channel strip looks (Appearance tab)
+function shapeControls(w, base) {
+  const out = [field('Shape', seg(w, `${base}.shape`, [['rect', 'Square'], ['rounded', 'Rounded'], ['pill', 'Pill']], { rerender: true }))];
+  if ((getPath(w, `${base}.shape`) || 'rounded') === 'rounded') out.push(slider(w, `${base}.radius`, 'Corner radius', 0, 40, 1, 8, 'px'));
+  return out;
+}
+function heightSlider(w, path, label, max) {
+  const el = slider(w, path, label, 0, max, 1, 0, 'px');
+  el.querySelector('input[type=range]').dataset.zero = 'Auto';
+  const val = el.querySelector('.slider-val');
+  const fix = () => { if (!(getPath(findWidget(w.id) || w, path) > 0)) val.textContent = 'Auto'; };
+  el.querySelector('input').addEventListener('input', fix);
+  el.querySelector('input').addEventListener('dblclick', fix);
+  fix();
+  return el;
+}
+function clearBtn(w, path, label = 'Default') {
+  return h('button', { title: 'Back to the default', onclick: () => edit(w, path, undefined, { rerender: true }) }, label);
+}
+
+function stripNameSection(w) {
+  const sp = w.strip || (w.strip = {});
+  const nb = sp.name || {};
+  const bar = nb.bar || 'top';
+  const body = [
+    field('Channel colour', color(w, 'strip.color', '#3b82f6'), companionColourBtn(w)),
+    field('Show the colour as a bar on the… or fill the box', seg(w, 'strip.name.bar', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Side'], ['full', 'Fill'], ['none', 'None']], { rerender: true })),
+  ];
+  if (bar === 'top' || bar === 'bottom' || bar === 'left') body.push(slider(w, 'strip.name.barSize', 'Bar thickness', 1, 24, 1, 4, 'px'));
+  body.push(subhead('Box'));
+  body.push(field('Where', seg(w, 'strip.name.position', [['top', 'Top of the strip'], ['bottom', 'Bottom of the strip']])));
+  body.push(...shapeControls(w, 'strip.name'));
+  body.push(heightSlider(w, 'strip.name.height', 'Height', 200));
+  if (bar !== 'full') body.push(field('Box colour', color(w, 'strip.name.bg', '#1e2533'), clearBtn(w, 'strip.name.bg')));
+  body.push(field('Outline colour / width', color(w, 'strip.name.border', '#ffffff'), number(w, 'strip.name.borderWidth', { min: 1, max: 12, placeholder: '1' }), clearBtn(w, 'strip.name.border', 'None')));
+  body.push(subhead('Text'));
+  body.push(h('div', { class: 'hint' }, 'The text is the Label above (use $(…) to show the desk’s own channel name).'));
+  body.push(field('Size / colour', number(w, 'strip.name.fontSize', { min: 6, max: 120, placeholder: String(w.style?.fontSize || 14) }), color(w, 'strip.name.textColor', w.style?.fg || '#e2e8f0'), clearBtn(w, 'strip.name.textColor')));
+  body.push(field('Alignment', seg(w, 'strip.name.align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])));
+  body.push(h('div', { class: 'row wrap' }, check(w, 'strip.name.showText', 'Show the name', { defTrue: true }), check(w, 'strip.name.wrap', 'Wrap onto two lines'), check(w, 'strip.name.hidden', 'Hide the whole box', { rerender: true })));
+  // background image
+  const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
+  file.addEventListener('change', async () => {
+    if (!file.files[0]) return;
+    try { edit(w, 'strip.name.image', await fileToDataURL(file.files[0], 400), { rerender: true }); } catch { toast('Could not read that image', 'error'); }
+  });
+  body.push(subhead('Background image'));
+  body.push(h('div', { class: 'row' }, h('button', { onclick: () => file.click() }, nb.image ? 'Replace image…' : 'Add image…'), file,
+    nb.image ? h('button', { class: 'danger', onclick: () => edit(w, 'strip.name.image', undefined, { rerender: true }) }, 'Remove') : null));
+  if (nb.image) {
+    body.push(field('Fit', seg(w, 'strip.name.imageFit', [['cover', 'Fill'], ['contain', 'Fit'], ['fill', 'Stretch']])));
+    body.push(slider(w, 'strip.name.imageOpacity', 'Opacity', 0.05, 1, 0.05, 1));
+    body.push(check(w, 'strip.name.textShadow', 'Shadow behind the text (easier to read over a picture)', { defTrue: true }));
+  } else body.push(h('div', { class: 'hint' }, 'e.g. a photo of the singer or a logo for the instrument.'));
+  return section('Name box', false, ...body);
+}
+
+function stripButtonLooks(w) {
+  const sp = w.strip || (w.strip = {});
+  const body = [
+    field('Arrange', seg(w, 'strip.buttons.layout', [['stack', 'Stacked'], ['row', 'Side by side']])),
+    field('Where', seg(w, 'strip.buttons.position', [['top', 'Above the fader'], ['bottom', 'Below the fader']])),
+    field('Order', seg(w, 'strip.buttons.soloFirst', [[true, 'Solo first'], [false, 'Mute first']])),
+  ];
+  const onKey = sp.mute?.meaning === 'on';
+  for (const [k, noun, def] of [['mute', onKey ? 'ON' : 'Mute', onKey ? '#16a34a' : '#dc2626'], ['solo', 'Solo', '#eab308']]) {
+    const b = sp[k] || {};
+    body.push(subhead(noun + ' button'));
+    if (!b.enabled) {
+      body.push(h('div', { class: 'row' }, h('span', { class: 'hint', style: { flex: 1 } }, `The ${noun.toLowerCase()} button is off.`),
+        h('button', { onclick: () => edit(w, `strip.${k}.enabled`, true, { rerender: true }) }, `Show it`)));
+      continue;
+    }
+    body.push(field('Text', text(w, `strip.${k}.label`, { varBtn: false, placeholder: noun.toUpperCase() })));
+    body.push(field('Text size', number(w, `strip.${k}.fontSize`, { min: 6, max: 80, placeholder: 'auto' })));
+    body.push(...shapeControls(w, `strip.${k}`));
+    body.push(heightSlider(w, `strip.${k}.height`, 'Height', 140));
+    body.push(field('Colour when on / its text', color(w, `strip.${k}.color`, def), color(w, `strip.${k}.onText`, '#ffffff')));
+    body.push(field('Colour when off / its text', color(w, `strip.${k}.offBg`, '#262d3a'), color(w, `strip.${k}.offText`, '#c0c6d0'),
+      h('button', { onclick: () => { mutate(() => { const x = findWidget(w.id).strip[k]; delete x.offBg; delete x.offText; delete x.onText; }, { source: 'inspector' }); render(); } }, 'Default')));
+    body.push(h('div', { class: 'hint' }, 'What it presses and when it lights up are on the Function tab.'));
+  }
+  return section(onKey ? 'ON & solo buttons' : 'Mute & solo buttons', false, ...body);
+}
+
+
+// ---- status board tile size
+function tileSizeControls(w) {
+  const c = w.status || {};
+  const grid = (c.layout || 'grid') !== 'list';
+  const auto = (path, label, max) => {
+    const el = slider(w, path, label, 0, max, 2, 0, 'px');
+    el.querySelector('input[type=range]').dataset.zero = 'Auto';
+    const val = el.querySelector('.slider-val');
+    const fix = () => { if (!(getPath(findWidget(w.id) || w, path) > 0)) val.textContent = 'Auto'; };
+    el.querySelector('input').addEventListener('input', fix);
+    el.querySelector('input').addEventListener('dblclick', fix);
+    fix();
+    return el;
+  };
+  return h('div', { class: 'field' },
+    auto('status.tileW', grid ? 'Tile width' : 'Row width', 600),
+    auto('status.tileH', grid ? 'Tile height' : 'Row height', 300),
+    grid ? field('Columns (0 = as many as fit)', number(w, 'status.columns', { min: 0, max: 12, placeholder: '0' })) : null,
+    check(w, 'status.stretch', grid ? 'Stretch tiles to fill each row' : 'Rows fill the full width', { defTrue: true }),
+    slider(w, 'status.gap', 'Space between', 0, 30, 1, 8, 'px'),
+    h('div', { class: 'hint' }, 'Slide to 0 for automatic. Double-click a slider to reset it. Text size is on the Appearance tab.'));
+}
+
+
+/** "Use Companion's colour": copies the current colour of the strip's ON / Mute Companion button into the channel colour. */
+function companionColourBtn(w) {
+  const btn = h('button', { class: 'ib small-btn', title: 'Set the channel colour to the current colour of the ON / Mute button’s Companion button' },
+    h('span', { class: 'material-icons' }, 'colorize'), 'Use Companion’s colour');
+  btn.addEventListener('click', async (e) => {
+    e.preventDefault();
+    const m = findWidget(w.id)?.strip?.mute || {};
+    // the Companion button it presses, or the one its light follows
+    const l = (m.action !== 'toggleVar' && m.loc) || m.fbLoc || m.loc;
+    if (!m.enabled || !l) return toast('Set up the ON / Mute button’s Companion button first (Function tab)');
+    const key = `${l.page}/${l.row}/${l.col}`;
+    let colour = S.buttons[key]?.color;
+    if (!colour) {
+      try {
+        const r = await api(`/api/companion/buttons?page=${l.page}&rows=${+l.row + 1}&cols=${+l.col + 1}`);
+        colour = r.cells.find((c) => c.row === +l.row && c.col === +l.col)?.color;
+      } catch {}
+    }
+    if (!colour) return toast(`Couldn’t read Companion button ${key} — is Companion connected?`, 'error');
+    if (/^#?0{6}$/.test(colour)) return toast(`Companion button ${key} is black right now — turn the channel on (or set a colour in Companion) and try again`);
+    edit(w, 'strip.color', colour, { rerender: true });
+    toast(`Channel colour set from Companion button ${key}`);
+  });
+  return btn;
+}

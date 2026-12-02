@@ -1,0 +1,54 @@
+# ---------------------------------------------------------------- local data, config and secrets
+# Booth Dashboard's own data: the dashboard, its backups, screen names, the log, and its settings,
+# including the lock PIN and edit PIN. It's created with blank settings the first time it runs.
+data/
+# environment overrides and any local secrets
+.env
+.env.*
+*.local.json
+*.pem
+*.p12
+*.key
+*.mobileprovision
+*.provisionprofile
+
+# ---------------------------------------------------------------- build output
+# the menu bar app's program (mac/build.sh builds it into the app) and the NDI helper (ndi/build.sh)
+Booth Dashboard.app/Contents/MacOS/
+Booth Dashboard.app/Contents/_CodeSignature/
+bin/
+build/
+# the Companion module: dependencies and package (npm install, then npm run package)
+node_modules/
+companion-module/pkg/
+companion-module/*.tgz
+npm-debug.log*
+
+# ---------------------------------------------------------------- Xcode
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.swiftmodule
+.swiftpm/
+.build/
+
+# ---------------------------------------------------------------- macOS and editors
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+.vscode/
+.idea/
+.claude/
+*.swp
+*~
+*.log

@@ -1,0 +1,578 @@
+// Booth Dashboard menu bar app.
+// Runs the Node server in the background and puts a control menu in the macOS menu bar,
+// the same way Bitfocus Companion does. Build with mac/build.sh.
+import Cocoa
+import CoreImage
+
+let bundleID = "com.northcoast.boothdashboard"
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+  // MARK: state
+  enum State: Equatable { case starting, running, stopped, failed(String) }
+
+  var statusItem: NSStatusItem!
+  let menu = NSMenu()
+  var state: State = .starting
+  var child: Process?
+  var status: [String: Any]?          // last reply from /api/status
+  var userStopped = false
+  var quitting = false
+  var crashTimes: [Date] = []
+  var pollTimer: Timer?
+  var openWhenReady: String?          // "edit" / "operate" once the server answers
+  var qrWindow: NSWindow?
+  var qrPopup: NSPopUpButton?
+  var qrImageView: NSImageView?
+  var qrLabel: NSTextField?
+  let defaults = UserDefaults.standard
+
+  let dir: URL = {
+    // The app lives inside the Booth Dashboard folder, next to server.js.
+    let beside = Bundle.main.bundleURL.deletingLastPathComponent()
+    if FileManager.default.fileExists(atPath: beside.appendingPathComponent("server.js").path) { return beside }
+    // otherwise the usual place: a "Booth Dashboard" folder on this user's Desktop
+    return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/Booth Dashboard")
+  }()
+  var dataDir: URL { dir.appendingPathComponent("data") }
+  var logURL: URL { dataDir.appendingPathComponent("server.log") }
+  var pidURL: URL { dataDir.appendingPathComponent("server.pid") }
+  var launchAgentURL: URL {
+    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(bundleID).plist")
+  }
+
+  var port: Int {
+    if let d = try? Data(contentsOf: dataDir.appendingPathComponent("settings.json")),
+       let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+      if let p = j["port"] as? Int { return p }
+      if let s = j["port"] as? String, let p = Int(s) { return p }
+    }
+    return 8080
+  }
+
+  // MARK: lifecycle
+  func applicationDidFinishLaunching(_ note: Notification) {
+    defaults.register(defaults: ["openOnStart": true])
+    statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    menu.delegate = self
+    menu.autoenablesItems = false
+    statusItem.menu = menu
+    updateIcon()
+
+    let background = CommandLine.arguments.contains("--background")
+    if !background && defaults.bool(forKey: "openOnStart") { openWhenReady = "edit" }
+
+    // Is a server already running (e.g. started from the Terminal)?
+    fetchStatus { kind, json in
+      switch kind {
+      case .current:
+        self.status = json; self.state = .running; self.updateIcon(); self.openPendingGUI()
+      case .outdated:
+        // An older copy of the server is running: restart it so the new code is used.
+        self.stopServer(markUserStopped: false) { self.startServer() }
+      case .none:
+        self.startServer()
+      }
+    }
+    pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
+  }
+
+  // Double-clicking the app again while it is running opens the editor (like Companion's "Launch GUI").
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+    openGUI("edit"); return false
+  }
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    if quitting { return .terminateNow }
+    quitting = true
+    pollTimer?.invalidate()
+    if child == nil && status == nil { return .terminateNow }
+    stopServer(markUserStopped: true) { NSApp.reply(toApplicationShouldTerminate: true) }
+    return .terminateLater
+  }
+
+  // MARK: server process
+  func findNode() -> String? {
+    for p in ["/usr/local/bin/node", "/opt/homebrew/bin/node", "/usr/bin/node"] where FileManager.default.isExecutableFile(atPath: p) { return p }
+    // Fall back to the login shell's PATH (nvm, asdf, …)
+    let out = run("/bin/zsh", ["-lc", "command -v node"]).trimmingCharacters(in: .whitespacesAndNewlines)
+    return out.isEmpty ? nil : out
+  }
+
+  func startServer() {
+    if let c = child, c.isRunning { return }
+    guard !quitting else { return }
+    child = nil
+    userStopped = false
+    state = .starting; updateIcon()
+    guard let node = findNode() else {
+      state = .failed("Node.js isn't installed"); updateIcon()
+      alert("Node.js not found", "Booth Dashboard needs Node.js. Install it from nodejs.org, then choose Start Server.")
+      return
+    }
+    let fm = FileManager.default
+    try? fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+    // Keep the log from growing forever.
+    if let size = (try? fm.attributesOfItem(atPath: logURL.path))?[.size] as? Int, size > 5_000_000 {
+      let old = dataDir.appendingPathComponent("server.old.log")
+      try? fm.removeItem(at: old); try? fm.moveItem(at: logURL, to: old)
+    }
+    if !fm.fileExists(atPath: logURL.path) { fm.createFile(atPath: logURL.path, contents: nil) }
+    guard let log = try? FileHandle(forWritingTo: logURL) else { state = .failed("Can't write the log"); updateIcon(); return }
+    log.seekToEndOfFile()
+    log.write("\n=== Started from the menu bar app \(Date()) ===\n".data(using: .utf8)!)
+
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: node)
+    p.arguments = ["server.js"]
+    p.currentDirectoryURL = dir
+    var env = ProcessInfo.processInfo.environment
+    env["PATH"] = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+    p.environment = env
+    p.standardInput = FileHandle.nullDevice
+    p.standardOutput = log
+    p.standardError = log
+    p.terminationHandler = { [weak self] proc in DispatchQueue.main.async { self?.childExited(proc) } }
+    do { try p.run() } catch {
+      state = .failed("Couldn't start: \(error.localizedDescription)"); updateIcon(); return
+    }
+    child = p
+    try? "\(p.processIdentifier)".write(to: pidURL, atomically: true, encoding: .utf8)
+  }
+
+  func childExited(_ proc: Process) {
+    guard child === proc else { return }   // an old server we already replaced
+    child = nil
+    try? FileManager.default.removeItem(at: pidURL)
+    status = nil
+    if quitting || userStopped { state = .stopped; updateIcon(); return }
+    // Stopped on purpose from elsewhere (Stop Booth Dashboard.command, kill): don't fight it.
+    if proc.terminationReason == .uncaughtSignal && [SIGTERM, SIGINT, SIGKILL].contains(proc.terminationStatus) {
+      userStopped = true; state = .stopped; updateIcon(); return
+    }
+    // Crashed: restart, but give up if it keeps happening.
+    let now = Date()
+    crashTimes = crashTimes.filter { now.timeIntervalSince($0) < 60 } + [now]
+    if crashTimes.count >= 5 {
+      state = .failed("The server keeps stopping — see Show Log"); updateIcon(); return
+    }
+    state = .starting; updateIcon()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+      guard let self, !self.userStopped, !self.quitting else { return }
+      self.startServer()
+    }
+  }
+
+  /// Stops our own server, or one started some other way (e.g. from the Terminal).
+  func stopServer(markUserStopped: Bool, then done: @escaping () -> Void = {}) {
+    if markUserStopped { userStopped = true }
+    var pids: [pid_t] = []
+    if let c = child, c.isRunning { pids.append(c.processIdentifier) }
+    else if let p = status?["pid"] as? Int { pids.append(pid_t(p)) }
+    else { pids = listeningNodePids() }
+    let ourChild = child
+    if ourChild == nil { userStopped = true }   // external process: its exit isn't reported to us
+    for p in pids { kill(p, SIGTERM) }
+    state = .stopped; status = nil; updateIcon()
+    DispatchQueue.global().async {
+      // Our own child: Process reaps it, so watch isRunning. Others: probe with kill(pid, 0).
+      let alive: (pid_t) -> Bool = { p in
+        if let c = ourChild, c.processIdentifier == p { return c.isRunning }
+        return kill(p, 0) == 0
+      }
+      for _ in 0..<40 where pids.contains(where: alive) { usleep(100_000) }
+      for p in pids where alive(p) { kill(p, SIGKILL) }
+      for _ in 0..<20 where pids.contains(where: alive) { usleep(50_000) }
+      // Run the completion even while the main thread is inside Quit's wait loop.
+      AppDelegate.onMain {
+        if !markUserStopped { self.userStopped = false }
+        done()
+      }
+    }
+  }
+
+  static func onMain(_ f: @escaping () -> Void) {
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue, f)
+    CFRunLoopWakeUp(CFRunLoopGetMain())
+  }
+
+  func restartServer() {
+    crashTimes = []
+    stopServer(markUserStopped: true) { self.userStopped = false; self.startServer() }
+  }
+
+  func listeningNodePids() -> [pid_t] {
+    let out = run("/usr/sbin/lsof", ["-nP", "-tiTCP:\(port)", "-sTCP:LISTEN"])
+    return out.split(separator: "\n").compactMap { Int32($0) }.filter {
+      run("/bin/ps", ["-o", "comm=", "-p", "\($0)"]).contains("node")
+    }
+  }
+
+  // MARK: status polling
+  enum Probe { case current, outdated, none }
+
+  func fetchStatus(_ done: @escaping (Probe, [String: Any]?) -> Void) {
+    var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/status")!)
+    req.timeoutInterval = 1.5
+    req.cachePolicy = .reloadIgnoringLocalCacheData
+    URLSession.shared.dataTask(with: req) { data, resp, err in
+      var kind = Probe.none
+      var json: [String: Any]?
+      if let http = resp as? HTTPURLResponse {
+        if http.statusCode == 200, let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+          kind = .current; json = j
+        } else { kind = .outdated }
+      }
+      DispatchQueue.main.async { done(kind, json) }
+    }.resume()
+  }
+
+  func poll() {
+    fetchStatus { kind, json in
+      if self.quitting { return }
+      switch kind {
+      case .current, .outdated:
+        self.status = json
+        self.state = .running
+        self.openPendingGUI()
+      case .none:
+        self.status = nil
+        if self.child != nil {
+          if self.state == .running { self.state = .starting }
+        } else if !self.userStopped, case .running = self.state {
+          // A server started elsewhere went away — run our own.
+          self.startServer()
+        }
+      }
+      self.updateIcon()
+      if self.menuIsOpen { self.buildMenu() }
+    }
+  }
+
+  func openPendingGUI() {
+    if let mode = openWhenReady { openWhenReady = nil; openGUI(mode) }
+  }
+
+  // MARK: icon
+  /// The app icon's design (three squares and a fader) in black and white. It's a template
+  /// image, so macOS colours it to match the menu bar (black on light, white on dark).
+  lazy var menuBarIcon: NSImage? = {
+    let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+      NSColor.black.setFill()
+      for (x, y) in [(1.0, 10.0), (10.0, 10.0), (1.0, 1.0)] {
+        NSBezierPath(roundedRect: NSRect(x: x, y: y, width: 7, height: 7), xRadius: 1.8, yRadius: 1.8).fill()
+      }
+      // Fader in the bottom-right corner: faint track, solid knob.
+      NSColor.black.withAlphaComponent(0.45).setFill()
+      NSBezierPath(roundedRect: NSRect(x: 12.5, y: 1, width: 2, height: 7), xRadius: 1, yRadius: 1).fill()
+      NSColor.black.setFill()
+      NSBezierPath(roundedRect: NSRect(x: 10.7, y: 3.1, width: 5.6, height: 2.1), xRadius: 1.05, yRadius: 1.05).fill()
+      return true
+    }
+    img.isTemplate = true
+    img.accessibilityDescription = "Booth Dashboard"
+    return img
+  }()
+
+  func updateIcon() {
+    guard let button = statusItem?.button else { return }
+    if button.image == nil { button.image = menuBarIcon }
+    button.appearsDisabled = (state != .running)
+    button.toolTip = "Booth Dashboard — " + stateText
+  }
+
+  var stateText: String {
+    switch state {
+    case .starting: return "starting…"
+    case .running: return "running"
+    case .stopped: return "stopped"
+    case .failed(let why): return why
+    }
+  }
+
+  // MARK: menu
+  var menuIsOpen = false
+  func menuWillOpen(_ menu: NSMenu) { menuIsOpen = true }
+  func menuDidClose(_ menu: NSMenu) { menuIsOpen = false }
+  func menuNeedsUpdate(_ menu: NSMenu) { buildMenu() }
+
+  func item(_ title: String, _ symbol: String? = nil, key: String = "", _ action: Selector? = nil, enabled: Bool = true) -> NSMenuItem {
+    let it = NSMenuItem(title: title, action: action, keyEquivalent: key)
+    it.target = self
+    it.isEnabled = enabled && action != nil
+    if let symbol { it.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+    return it
+  }
+
+  func info(_ title: String, _ symbol: String? = nil, color: NSColor? = nil) -> NSMenuItem {
+    let it = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+    it.isEnabled = false
+    if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+      if let color, let tinted = img.withSymbolConfiguration(.init(paletteColors: [color])) { it.image = tinted } else { it.image = img }
+    }
+    return it
+  }
+
+  var lanURLs: [String] {
+    let ips = (status?["lanAddresses"] as? [String]) ?? []
+    return ips.filter { !$0.hasPrefix("169.254.") }.map { "http://\($0):\(port)" }
+  }
+
+  func buildMenu() {
+    menu.removeAllItems()
+    let running = state == .running
+
+    // Header
+    let head = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    head.isEnabled = false
+    head.attributedTitle = NSAttributedString(string: "Booth Dashboard", attributes: [.font: NSFont.boldSystemFont(ofSize: 13)])
+    menu.addItem(head)
+    let dotColor: NSColor = { switch state { case .running: return .systemGreen; case .starting: return .systemYellow; case .stopped: return .systemGray; case .failed: return .systemRed } }()
+    let uptime = (status?["uptime"] as? Int).map { " for " + duration($0) } ?? ""
+    menu.addItem(info("Server " + stateText + (running ? uptime : ""), "circle.fill", color: dotColor))
+    if running, let c = status?["companion"] as? [String: Any] {
+      let ok = (c["ok"] as? Bool) ?? false
+      let host = (c["host"] as? String) ?? "?"
+      let cport = (c["port"] as? Int) ?? 8000
+      menu.addItem(info(ok ? "Companion connected (\(host):\(cport))" : "Companion not reachable", "circle.fill", color: ok ? .systemGreen : .systemRed))
+    }
+    if running, let n = status?["clients"] as? Int {
+      menu.addItem(info(n == 1 ? "1 screen connected" : "\(n) screens connected", "ipad.landscape"))
+    }
+
+    // iPad addresses
+    if running {
+      menu.addItem(.separator())
+      let urls = lanURLs
+      if urls.isEmpty {
+        menu.addItem(info("No network connection — only this Mac can connect", "wifi.slash"))
+      } else {
+        menu.addItem(info("On the iPad, go to:"))
+        for u in urls {
+          let it = item(u, "doc.on.doc", #selector(copyURL(_:)))
+          it.representedObject = u
+          it.toolTip = "Click to copy"
+          menu.addItem(it)
+        }
+        menu.addItem(item("Show QR Code for iPad…", "qrcode", #selector(showQR)))
+      }
+    }
+
+    // Open
+    menu.addItem(.separator())
+    menu.addItem(item("Launch GUI (Editor)", "macwindow", key: "e", #selector(openEditor)))
+    menu.addItem(item("Open Operate View", "hand.tap", key: "o", #selector(openOperate)))
+    menu.addItem(item("Open in Default Browser", "safari", #selector(openInBrowser)))
+    menu.addItem(item("Open Companion", "square.grid.3x3", #selector(openCompanion)))
+
+    // Server
+    menu.addItem(.separator())
+    switch state {
+    case .running, .starting:
+      menu.addItem(item("Restart Server", "arrow.clockwise", key: "r", #selector(restartAction)))
+      menu.addItem(item("Stop Server", "stop.circle", #selector(stopAction)))
+    case .stopped, .failed:
+      menu.addItem(item("Start Server", "play.circle", key: "r", #selector(startAction)))
+    }
+    menu.addItem(item("Show Log", "doc.text", key: "l", #selector(showLog)))
+    menu.addItem(item("Show Data Folder", "folder", #selector(showData)))
+
+    // Options
+    menu.addItem(.separator())
+    let login = item("Launch at Login", nil, #selector(toggleLogin))
+    login.state = FileManager.default.fileExists(atPath: launchAgentURL.path) ? .on : .off
+    menu.addItem(login)
+    let openStart = item("Open Editor When App Starts", nil, #selector(toggleOpenOnStart))
+    openStart.state = defaults.bool(forKey: "openOnStart") ? .on : .off
+    menu.addItem(openStart)
+
+    menu.addItem(.separator())
+    menu.addItem(item("Quit Booth Dashboard", "power", key: "q", #selector(quitAction)))
+  }
+
+  // MARK: actions
+  @objc func copyURL(_ sender: NSMenuItem) {
+    guard let u = sender.representedObject as? String else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(u, forType: .string)
+  }
+
+  @objc func openEditor() { openGUI("edit") }
+  @objc func openOperate() { openGUI("operate") }
+
+  @objc func openInBrowser() {
+    ensureRunning { NSWorkspace.shared.open(URL(string: "http://localhost:\(self.port)/")!) }
+  }
+
+  @objc func openCompanion() {
+    let c = status?["companion"] as? [String: Any]
+    let host = (c?["host"] as? String) ?? "127.0.0.1"
+    let cport = (c?["port"] as? Int) ?? 8000
+    NSWorkspace.shared.open(URL(string: "http://\(host):\(cport)/")!)
+  }
+
+  /// Opens the dashboard in its own app-style Chrome window (falls back to the default browser).
+  func openGUI(_ mode: String) {
+    ensureRunning {
+      let url = "http://localhost:\(self.port)/?mode=\(mode)"
+      if FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app") {
+        _ = self.run("/usr/bin/open", ["-na", "Google Chrome", "--args", "--app=\(url)", "--window-size=1500,950"], wait: false)
+      } else {
+        NSWorkspace.shared.open(URL(string: url)!)
+      }
+    }
+  }
+
+  func ensureRunning(_ then: @escaping () -> Void) {
+    if state == .running { then(); return }
+    if child == nil { crashTimes = []; startServer() }
+    // Wait (up to ~10 s) for the server to answer.
+    var tries = 0
+    func check() {
+      fetchStatus { kind, json in
+        if kind != .none { self.status = json; self.state = .running; self.updateIcon(); then(); return }
+        tries += 1
+        if tries < 40 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: check) }
+        else { self.alert("Booth Dashboard didn't start", "Choose Show Log in the menu bar to see what went wrong.") }
+      }
+    }
+    check()
+  }
+
+  @objc func restartAction() { restartServer() }
+  @objc func stopAction() { stopServer(markUserStopped: true) }
+  @objc func startAction() { crashTimes = []; startServer() }
+
+  @objc func showLog() {
+    if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
+    _ = run("/usr/bin/open", ["-a", "Console", logURL.path], wait: false)
+  }
+
+  @objc func showData() { NSWorkspace.shared.open(dataDir) }
+
+  @objc func toggleLogin() {
+    let fm = FileManager.default
+    if fm.fileExists(atPath: launchAgentURL.path) {
+      try? fm.removeItem(at: launchAgentURL)
+      return
+    }
+    let plist: [String: Any] = [
+      "Label": bundleID,
+      "ProgramArguments": ["/usr/bin/open", "-a", Bundle.main.bundlePath, "--args", "--background"],
+      "RunAtLoad": true,
+    ]
+    do {
+      try fm.createDirectory(at: launchAgentURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+      let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+      try data.write(to: launchAgentURL)
+    } catch {
+      alert("Couldn't turn on Launch at Login", error.localizedDescription)
+    }
+  }
+
+  @objc func toggleOpenOnStart() {
+    defaults.set(!defaults.bool(forKey: "openOnStart"), forKey: "openOnStart")
+  }
+
+  @objc func quitAction() { NSApp.terminate(nil) }
+
+  // MARK: QR code window
+  @objc func showQR() {
+    let urls = lanURLs
+    guard !urls.isEmpty else { return }
+    if qrWindow == nil {
+      let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 430), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+      w.title = "Open on iPad"
+      w.isReleasedWhenClosed = false
+      w.level = .floating
+      let image = NSImageView()
+      image.imageScaling = .scaleProportionallyUpOrDown
+      image.translatesAutoresizingMaskIntoConstraints = false
+      image.widthAnchor.constraint(equalToConstant: 260).isActive = true
+      image.heightAnchor.constraint(equalToConstant: 260).isActive = true
+      let label = NSTextField(labelWithString: "")
+      label.font = .monospacedSystemFont(ofSize: 15, weight: .medium)
+      label.isSelectable = true
+      let popup = NSPopUpButton()
+      popup.target = self; popup.action = #selector(qrPicked)
+      let hint = NSTextField(wrappingLabelWithString: "Point the iPad's camera at this code, then tap the link. In Safari, use Share → Add to Home Screen to make it a full-screen app.")
+      hint.font = .systemFont(ofSize: 12)
+      hint.textColor = .secondaryLabelColor
+      hint.alignment = .center
+      hint.preferredMaxLayoutWidth = 290
+      let stack = NSStackView(views: [popup, image, label, hint])
+      stack.orientation = .vertical
+      stack.alignment = .centerX
+      stack.spacing = 12
+      stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 20, right: 20)
+      w.contentView = stack
+      qrWindow = w; qrPopup = popup; qrImageView = image; qrLabel = label
+    }
+    qrPopup?.removeAllItems()
+    qrPopup?.addItems(withTitles: urls)
+    qrPopup?.isHidden = urls.count < 2
+    showQRFor(urls[0])
+    qrWindow?.center()
+    NSApp.activate(ignoringOtherApps: true)
+    qrWindow?.makeKeyAndOrderFront(nil)
+  }
+
+  @objc func qrPicked() { if let t = qrPopup?.titleOfSelectedItem { showQRFor(t) } }
+
+  func showQRFor(_ url: String) {
+    qrLabel?.stringValue = url
+    qrImageView?.image = qrImage(url + "/?mode=operate", side: 520)
+  }
+
+  func qrImage(_ text: String, side: CGFloat) -> NSImage? {
+    guard let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+    f.setValue(text.data(using: .utf8), forKey: "inputMessage")
+    f.setValue("M", forKey: "inputCorrectionLevel")
+    guard let out = f.outputImage else { return nil }
+    let k = floor(side / out.extent.width)
+    let scaled = out.transformed(by: CGAffineTransform(scaleX: k, y: k))
+    guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
+    return NSImage(cgImage: cg, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
+  }
+
+  // MARK: helpers
+  @discardableResult
+  func run(_ path: String, _ args: [String], wait: Bool = true) -> String {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: path)
+    p.arguments = args
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return "" }
+    if !wait { return "" }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return String(data: data, encoding: .utf8) ?? ""
+  }
+
+  func duration(_ s: Int) -> String {
+    if s < 60 { return "\(s)s" }
+    if s < 3600 { return "\(s / 60)m" }
+    if s < 86400 { return "\(s / 3600)h \((s % 3600) / 60)m" }
+    return "\(s / 86400)d \((s % 86400) / 3600)h"
+  }
+
+  func alert(_ title: String, _ text: String) {
+    NSApp.activate(ignoringOtherApps: true)
+    let a = NSAlert()
+    a.messageText = title
+    a.informativeText = text
+    a.runModal()
+  }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+// `kill` / shutdown: quit properly so the server is stopped too.
+signal(SIGTERM, SIG_IGN)
+let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+termSource.setEventHandler { NSApp.terminate(nil) }
+termSource.resume()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

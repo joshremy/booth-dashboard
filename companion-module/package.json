@@ -1,0 +1,22 @@
+{
+  "name": "booth-dashboard",
+  "version": "1.2.1",
+  "main": "src/main.js",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "package": "companion-module-build"
+  },
+  "dependencies": {
+    "@companion-module/base": "2.2.2"
+  },
+  "devDependencies": {
+    "@companion-module/tools": "3.2.1"
+  },
+  "engines": {
+    "node": "^22.20"
+  },
+  "packageManager": "npm",
+  "description": "Control the Booth Dashboard app from Companion"
+}
