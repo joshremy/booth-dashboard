@@ -10,7 +10,8 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
 
-const BRIDGE = path.join(__dirname, 'bin', 'ndi-bridge');
+// The standalone app keeps the helper in its Contents/MacOS folder and passes its path in NDI_BRIDGE.
+const BRIDGE = process.env.NDI_BRIDGE || path.join(__dirname, 'bin', 'ndi-bridge');
 const TEST_SOURCE = { name: 'Booth Dashboard Test Pattern', id: '__test__', test: true };
 
 const PRESETS = {

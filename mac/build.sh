@@ -1,8 +1,9 @@
 #!/bin/zsh
 # Rebuilds the menu bar app inside "Booth Dashboard.app" (only needed if you change BoothDashboardMenu.swift).
+# mac/package.sh passes the full path of another app to build into instead.
 cd "$(dirname "$0")"
 setopt null_glob
-APP="../Booth Dashboard.app"
+APP="${1:-../Booth Dashboard.app}"
 mkdir -p "$APP/Contents/MacOS"
 OUT="$APP/Contents/MacOS/BoothDashboard"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/booth-dashboard-build.XXXXXX")" || { echo "Could not make a temporary folder"; exit 1; }

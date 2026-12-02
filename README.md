@@ -25,24 +25,35 @@ It runs on a Mac with Node.js and has no other dependencies.
 
 ## Downloading a release
 
-The easiest way to get it is a ready-built download from this repository's **Releases** page. Download `Booth-Dashboard-<version>-macOS.zip`, double-click it to unzip it, and move the **Booth Dashboard** folder wherever you want to keep it (for example your Desktop or Applications folder). Keep the folder together: `Booth Dashboard.app` runs the server from the files next to it, and saves your dashboard in a `data` folder beside it. You still need **[Node.js](https://nodejs.org) 18 or later** (see the requirements below), but you don't need to build anything. The Companion module is in the `companion-module` folder as `booth-dashboard-<version>.tgz`, and is also attached to each release on its own.
+The easiest way to get it is the ready-built app from this repository's **Releases** page. It has everything inside it, including its own copy of Node.js, so there's nothing else to install.
+
+1. Download `Booth-Dashboard-<version>.dmg` and double-click it.
+2. Drag **Booth Dashboard** onto the **Applications** folder in the window that opens, then eject the disk image.
+3. Open **Booth Dashboard** from Applications. The first time, macOS shows a security warning; see below.
+
+**Requirements for the download:** a Mac running **macOS 13.5 (Ventura) or later**, Apple silicon or Intel (the Node.js inside the app needs 13.5). Companion, the screens and NDI are as listed under **Installing from a fresh copy** below.
+
+**Where your data goes:** the app keeps your dashboard, settings (including the PINs), backups and log in `~/Library/Application Support/Booth Dashboard` (choose **Show Data Folder** in its menu). Replacing or updating the app doesn't touch them.
+
+**The Companion module** is attached to each release as `booth-dashboard-companion-module-<version>.tgz`. It's also inside the app: choose **Save Companion Module…** in its menu.
+
+**Already running Booth Dashboard from its project folder** (built from source, in `~/Desktop/Booth Dashboard`)? The first time the downloaded app runs, it copies your dashboard, settings and backups from `~/Desktop/Booth Dashboard/data` (macOS may ask whether it can look in your Desktop folder). The old folder isn't changed, so check everything looks right before you delete it. If you used **Launch at Login**, it switches over to the downloaded app. Run only one of the two at a time. If your old folder was somewhere else, quit the app and copy the contents of its `data` folder into the folder **Show Data Folder** opens, or use **Settings → Network & backup → Export / Import**.
 
 ### The macOS security warning
 
-**Booth Dashboard isn't signed with an Apple Developer ID or notarized by Apple.** It's only "ad-hoc" signed, which proves the files haven't changed since they were built but doesn't say who built them. So when you open a downloaded copy, macOS (Gatekeeper) warns that it can't check the app for malicious software, or that it's from an unidentified developer, and won't open it.
+**Booth Dashboard isn't signed with an Apple Developer ID or notarized by Apple.** Its own parts are only "ad-hoc" signed, which proves the files haven't changed since they were built but doesn't say who built them. (The Node.js inside it keeps its official signature from the Node.js Foundation.) So the first time you open a downloaded copy, macOS (Gatekeeper) says it can't check the app for malicious software, and won't open it.
 
-**To open it**, after moving the folder where you'll keep it, run this once in Terminal (drag the Booth Dashboard folder onto the Terminal window to fill in its path):
+**To open it:**
+1. Move it to **Applications** first (see above), then double-click it. When the warning appears, click **Done** (or **OK**), not **Move to Trash**.
+2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about Booth Dashboard. Enter your password if asked, then click **Open Anyway** again.
+
+You only need to do this once; after that it opens normally. On macOS 14 and earlier you can instead Control-click the app in Applications and choose **Open**.
+
+If that doesn't work, you can remove the "downloaded from the internet" mark in Terminal. Only do this for a copy you downloaded from this repository's Releases page:
 
 ```bash
-xattr -dr com.apple.quarantine "/path/to/Booth Dashboard"
+xattr -dr com.apple.quarantine "/Applications/Booth Dashboard.app"
 ```
-
-This removes the "downloaded from the internet" mark from everything in that folder, so macOS treats it like files you made yourself. Only do this if you downloaded it from this repository's Releases page. Doing it for the whole folder matters, for three reasons:
-- **The app**: macOS opens it without the warning.
-- **App Translocation**: macOS runs a downloaded app that still has the mark from a hidden temporary location. From there the app can't find `server.js` beside it and won't start the server.
-- **The NDI helper (`bin/ndi-bridge`) and the `.command` files**: they get the same mark, and macOS would block them too.
-
-**Without Terminal:** double-click `Booth Dashboard.app`, close the warning, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the message about Booth Dashboard. (On macOS 14 and earlier, Control-click the app and choose **Open** instead.) You may need to do the same for each `.command` file and for the NDI helper. If the menu bar app then says it can't find the server, use the Terminal command above.
 
 **If you'd rather not trust a download**, build it yourself from the source (below). A copy you build on your own Mac never gets the mark, so macOS opens it without a warning.
 
@@ -63,15 +74,17 @@ This removes the "downloaded from the internet" mark from everything in that fol
 5. **Set it up:** the first run creates a `data` folder with blank settings and an empty dashboard. Open **Settings** to point it at Companion (**Companion**) and to set a lock PIN and edit PIN (**PINs**). Nothing in `data` is ever committed (it's in `.gitignore`); `settings.example.json` shows what its settings file holds.
 6. **The Companion module** (optional, lets Companion control the screens): in the `companion-module` folder run `npm install`, then `npm run package`. Import the `booth-dashboard-<version>.tgz` it makes into Companion (see **Controlling Booth Dashboard from Companion**).
 
-The menu bar app is built and ad-hoc signed on your own Mac, so macOS opens it without a warning. If you copy a built app to another Mac over the internet (or AirDrop), it gets the same warning as a download; see **The macOS security warning** above.
+Built this way, `Booth Dashboard.app` stays in the project folder and runs the server (`server.js`) and your own Node.js from there, keeping its data in the folder's `data` folder. It's built and ad-hoc signed on your own Mac, so macOS opens it without a warning.
+
+**Building the standalone app and disk image** (what the Releases page has): run `zsh mac/package.sh`. It builds the menu bar app and NDI helper, packages the Companion module, downloads the official Node.js builds for Apple silicon and Intel from nodejs.org (checking them against nodejs.org's published checksums), puts it all inside one app, and makes a `.dmg`. Everything goes in the `build` folder, which isn't kept in git. A copy you send to another Mac gets the same security warning as a download; see **The macOS security warning** above.
 
 ## Starting it
 
 | How | What it does |
 |---|---|
-| **Double-click `Booth Dashboard.app`** | Starts the server and puts a Booth Dashboard icon (three sliders) in the Mac's menu bar, like Companion does. Opens the editor too (you can turn that off). Double-clicking it again while it's running opens the editor. |
-| `Start Booth Dashboard (with log).command` | Runs it in a Terminal window so you can watch the log. Close the window to stop it. |
-| `Stop Booth Dashboard.command` | Stops the background server the menu bar app started. (For `node server.js` in Terminal, press Ctrl+C.) |
+| **Double-click `Booth Dashboard.app`** (in Applications, or in the project folder if you built it from source) | Starts the server and puts a Booth Dashboard icon (three sliders) in the Mac's menu bar, like Companion does. Opens the editor too (you can turn that off). Double-clicking it again while it's running opens the editor. |
+| `Start Booth Dashboard (with log).command` (source version) | Runs it in a Terminal window so you can watch the log. Close the window to stop it. |
+| `Stop Booth Dashboard.command` (source version) | Stops the background server the menu bar app started. (For `node server.js` in Terminal, press Ctrl+C.) |
 
 ### The menu bar menu
 
@@ -81,13 +94,14 @@ Click the sliders icon in the menu bar:
 - **On the iPad, go to:** the address(es) to type on the iPad. Click one to copy it. **Show QR Code for iPad…** shows a code the iPad's camera can scan.
 - **Launch GUI (Editor)**, **Open Operate View**, **Open in Default Browser**, **Open Companion** (opens Companion's own web page).
 - **Restart Server / Stop Server / Start Server**, **Show Log** (opens in Console), **Show Data Folder**.
+- **Save Companion Module…** (the downloaded app only): saves the Companion module package so you can import it into Companion.
 - **Launch at Login**: starts Booth Dashboard quietly in the menu bar when you log in (no editor window).
 - **Open Editor When App Starts**: turn off if you only want the menu bar icon when you open the app.
 - **Quit Booth Dashboard**: stops the server and removes the icon. iPads lose their connection until it's started again.
 
-If the server crashes, the app restarts it on its own (it gives up after 5 crashes in a minute; check **Show Log**). If you stop it with `Stop Booth Dashboard.command`, it stays stopped until you choose **Start Server**.
+If the server crashes, the app restarts it on its own (it gives up after 5 crashes in a minute; check **Show Log**). If you stop it some other way (for example `Stop Booth Dashboard.command`), it stays stopped until you choose **Start Server**.
 
-The menu bar app's source is `mac/BoothDashboardMenu.swift`. Run `mac/build.sh` to rebuild it after changing it.
+The menu bar app's source is `mac/BoothDashboardMenu.swift`. Run `mac/build.sh` to rebuild it after changing it, or `mac/package.sh` to build the standalone app.
 
 ## Connecting it to Companion
 
@@ -477,7 +491,7 @@ When nobody has touched a screen for a while, it dims and shows a calm screen wi
 Booth Dashboard comes with its own **Companion module** (in the `companion-module` folder), so Companion buttons, triggers and schedules can control the screens — the other direction from everything above.
 
 **Installing it (once):**
-1. In Companion, open **Modules** → **Import module package**, and choose the newest `companion-module/booth-dashboard-<version>.tgz` (build it first with `npm install` then `npm run package` in `companion-module`; currently 1.2.1). After importing a newer version, check the connection is using it (Companion lets you choose the module version per connection); your connection settings and buttons stay.
+1. In Companion, open **Modules** → **Import module package**, and choose the module package: the `booth-dashboard-companion-module-<version>.tgz` from the Releases page, the one **Save Companion Module…** in the menu bar menu saves, or the newest `companion-module/booth-dashboard-<version>.tgz` if you built it yourself (build it first with `npm install` then `npm run package` in `companion-module`; currently 1.2.1). After importing a newer version, check the connection is using it (Companion lets you choose the module version per connection); your connection settings and buttons stay.
 2. Open **Connections**, add **Booth Dashboard**, and set the address to **127.0.0.1** (if Booth Dashboard runs on the same computer as Companion) and port **8080**.
 3. In Booth Dashboard → **Settings → Companion**, keep **Let Companion control the screens** ticked (it's on by default; untick it and press **Save changes** to lock Companion out).
 
@@ -499,6 +513,7 @@ Screens are named in Booth Dashboard's **Screens** panel. If an edit PIN is set 
 
 - Everything for the whole dashboard is in **Settings** (see **Where things are**): the Companion address (blank = auto-detect on this computer), the Companion port (8000) and how often variables refresh (**Companion**); the dashboard port, 8080 (**Network & backup**); the Edit PIN and lock PIN (**PINs**); how a locked screen looks (**Lock screen**); and more.
 - In Companion, **Settings → Protocols → HTTP API** must be enabled.
+- **The data folder** is `~/Library/Application Support/Booth Dashboard` for the downloaded app, or the `data` folder inside the project for the source version (the paths below are inside it; **Show Data Folder** in the menu bar menu opens it).
 - Your dashboard is saved automatically to `data/dashboard.json`. Rolling backups go in `data/backups/`. Live checklist and notes state is kept in `data/shared.json`, so it survives a restart. You can also **Export / Import** the dashboard from **Settings → Network & backup** (importing asks before it replaces anything).
 - **Your local data stays on this computer.** Everything Booth Dashboard saves goes in the `data` folder: your dashboard and its backups, the screen names, the log, and the settings, including the **lock PIN** and **edit PIN**. The folder is listed in `.gitignore`, so it's never committed or published. Booth Dashboard creates it with blank settings the first time it runs; `settings.example.json` shows what `data/settings.json` holds. Set the PINs in **Settings → PINs**; they're only ever stored in `data/settings.json`.
 - **Building from source** (see **Installing from a fresh copy**): the built programs aren't kept in git either. Run `mac/build.sh` to build the menu bar app inside `Booth Dashboard.app`, `ndi/build.sh` to build `bin/ndi-bridge` (NDI video), and in `companion-module`, `npm install` then `npm run package` to build the Companion module.

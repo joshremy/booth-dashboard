@@ -26,14 +26,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   var qrLabel: NSTextField?
   let defaults = UserDefaults.standard
 
-  let dir: URL = {
-    // The app lives inside the Booth Dashboard folder, next to server.js.
+  /// The standalone app (built by mac/package.sh) carries the server inside itself, in Contents/Resources/app,
+  /// with its own Node.js in Contents/MacOS. It keeps your data in ~/Library/Application Support/Booth Dashboard.
+  static let bundledServer = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/app")
+  let packaged = FileManager.default.fileExists(atPath: AppDelegate.bundledServer.appendingPathComponent("server.js").path)
+  /// Where an older Booth Dashboard (the folder version) usually lived. Its data is copied from here once.
+  static let legacyDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/Booth Dashboard")
+
+  lazy var dir: URL = {
+    if packaged { return AppDelegate.bundledServer }
+    // The source version: the app lives inside the Booth Dashboard folder, next to server.js.
     let beside = Bundle.main.bundleURL.deletingLastPathComponent()
     if FileManager.default.fileExists(atPath: beside.appendingPathComponent("server.js").path) { return beside }
     // otherwise the usual place: a "Booth Dashboard" folder on this user's Desktop
-    return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/Booth Dashboard")
+    return AppDelegate.legacyDir
   }()
-  var dataDir: URL { dir.appendingPathComponent("data") }
+  lazy var dataDir: URL = {
+    if packaged {
+      let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      return support.appendingPathComponent("Booth Dashboard")
+    }
+    return dir.appendingPathComponent("data")
+  }()
+  /// Node.js inside the standalone app: the official build for this Mac's processor.
+  var bundledNode: URL {
+    #if arch(arm64)
+    let name = "node-arm64"
+    #else
+    let name = "node-x64"
+    #endif
+    return Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/\(name)")
+  }
   var logURL: URL { dataDir.appendingPathComponent("server.log") }
   var pidURL: URL { dataDir.appendingPathComponent("server.pid") }
   var launchAgentURL: URL {
@@ -51,7 +74,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   // MARK: lifecycle
   func applicationDidFinishLaunching(_ note: Notification) {
+    // Has a Booth Dashboard app run on this Mac before? (macOS saves its menu bar icon's position.)
+    let usedBefore = !(defaults.persistentDomain(forName: bundleID) ?? [:]).isEmpty
     defaults.register(defaults: ["openOnStart": true])
+    if packaged { copyLegacyData(usedBefore: usedBefore) }
+    updateLaunchAgentPath()
     statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     menu.delegate = self
     menu.autoenablesItems = false
@@ -90,8 +117,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return .terminateLater
   }
 
+  // MARK: moving from the folder version
+  /// The first time the standalone app runs, copy the dashboard, settings and backups from the folder
+  /// version (~/Desktop/Booth Dashboard/data). It only copies: the old folder is left as it was.
+  func copyLegacyData(usedBefore: Bool) {
+    let fm = FileManager.default
+    let has = { (d: URL) in ["dashboard.json", "settings.json"].contains { fm.fileExists(atPath: d.appendingPathComponent($0).path) } }
+    // Already set up, or a Mac that never ran the folder version (so we don't ask to look in the Desktop folder).
+    if has(dataDir) || !usedBefore { return }
+    let old = AppDelegate.legacyDir.appendingPathComponent("data")
+    guard has(old) else { return }
+    do {
+      try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+      for name in try fm.contentsOfDirectory(atPath: old.path) where name != "server.pid" && name != ".DS_Store" {
+        let dest = dataDir.appendingPathComponent(name)
+        if !fm.fileExists(atPath: dest.path) { try fm.copyItem(at: old.appendingPathComponent(name), to: dest) }
+      }
+      alert("Your dashboard was copied over",
+            "Booth Dashboard now keeps its data in your Library (choose Show Data Folder in its menu). Your dashboard, settings and backups were copied from \(old.path). The old folder hasn't been changed. Once everything looks right you can delete it.")
+    } catch {
+      alert("Couldn't copy your old dashboard", "\(error.localizedDescription)\n\nYou can copy the files from \(old.path) yourself: choose Quit Booth Dashboard, copy them into the folder that Show Data Folder opens, then start Booth Dashboard again.")
+    }
+  }
+
+  /// If Launch at Login was turned on by another copy of the app (for example the old folder version), point it at this one.
+  func updateLaunchAgentPath() {
+    guard let d = try? Data(contentsOf: launchAgentURL),
+          let plist = try? PropertyListSerialization.propertyList(from: d, format: nil) as? [String: Any],
+          let args = plist["ProgramArguments"] as? [String], !args.contains(Bundle.main.bundlePath) else { return }
+    try? FileManager.default.removeItem(at: launchAgentURL)
+    toggleLogin()
+  }
+
   // MARK: server process
   func findNode() -> String? {
+    if packaged, FileManager.default.isExecutableFile(atPath: bundledNode.path) { return bundledNode.path }
     for p in ["/usr/local/bin/node", "/opt/homebrew/bin/node", "/usr/bin/node"] where FileManager.default.isExecutableFile(atPath: p) { return p }
     // Fall back to the login shell's PATH (nvm, asdf, …)
     let out = run("/bin/zsh", ["-lc", "command -v node"]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -127,6 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     p.currentDirectoryURL = dir
     var env = ProcessInfo.processInfo.environment
     env["PATH"] = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (env["PATH"] ?? "")
+    env["DATA_DIR"] = dataDir.path
+    if packaged { env["NDI_BRIDGE"] = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ndi-bridge").path }
     p.environment = env
     p.standardInput = FileHandle.nullDevice
     p.standardOutput = log
@@ -375,6 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     menu.addItem(item("Show Log", "doc.text", key: "l", #selector(showLog)))
     menu.addItem(item("Show Data Folder", "folder", #selector(showData)))
+    if companionModuleURL != nil { menu.addItem(item("Save Companion Module…", "puzzlepiece.extension", #selector(saveCompanionModule))) }
 
     // Options
     menu.addItem(.separator())
@@ -447,7 +510,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     _ = run("/usr/bin/open", ["-a", "Console", logURL.path], wait: false)
   }
 
-  @objc func showData() { NSWorkspace.shared.open(dataDir) }
+  @objc func showData() {
+    try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+    NSWorkspace.shared.open(dataDir)
+  }
+
+  /// The Companion module package the standalone app carries (Contents/Resources/companion-module/*.tgz).
+  var companionModuleURL: URL? {
+    let folder = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/companion-module")
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    return files.first { $0.pathExtension == "tgz" }
+  }
+
+  /// Saves a copy of the Companion module so it can be imported into Companion (Modules → Import module package).
+  @objc func saveCompanionModule() {
+    guard let src = companionModuleURL else { return }
+    NSApp.activate(ignoringOtherApps: true)
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = src.lastPathComponent
+    panel.message = "Save the Booth Dashboard module, then import it in Companion."
+    guard panel.runModal() == .OK, let dest = panel.url else { return }
+    let fm = FileManager.default
+    try? fm.removeItem(at: dest)
+    do {
+      try fm.copyItem(at: src, to: dest)
+      NSWorkspace.shared.activateFileViewerSelecting([dest])
+    } catch { alert("Couldn't save the Companion module", error.localizedDescription) }
+  }
 
   @objc func toggleLogin() {
     let fm = FileManager.default

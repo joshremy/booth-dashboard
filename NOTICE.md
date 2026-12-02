@@ -52,6 +52,13 @@ Installed with `npm install`; not stored in this repository.
 
 The build tools bring in further packages; their licenses are listed in `companion-module/package-lock.json`. When you build the module (`npm run package`), Companion's build tool writes a `LICENSE` file into the package listing the packages it includes; keep it with the package if you share it.
 
+## Node.js (in the downloadable app)
+
+- Files: `Booth Dashboard.app/Contents/MacOS/node-arm64` and `node-x64`, the official Node.js builds for macOS, unmodified (added by `mac/package.sh`; not stored in this repository)
+- License: MIT (Node.js contributors / OpenJS Foundation). Node.js also contains third-party components under their own licenses.
+- The full license text, including those components, is in the app at `Contents/Resources/Node.js-LICENSE`, copied from the Node.js release.
+- Source: https://nodejs.org
+
 ## NDI
 
 `ndi/ndi-bridge.c` loads the NDI runtime (installed separately by the user from ndi.video) at run time and declares the small part of the NDI SDK interface it uses. No NDI code is included. NDI® is a registered trademark of Vizrt NDI AB.
