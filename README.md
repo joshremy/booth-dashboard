@@ -19,9 +19,32 @@ It runs on a Mac with Node.js and has no other dependencies.
 
 ## Contents
 
-[Installing](#installing-from-a-fresh-copy) · [Starting it](#starting-it) · [Connecting it to Companion](#connecting-it-to-companion) · [Using it on an iPad](#using-it-on-an-ipad) · [Widgets](#widgets) · [Screens](#screens) · [Screen lock](#screen-lock) · [Automation](#automation) · [Controlling it from Companion](#controlling-booth-dashboard-from-companion) · [Known limitations](#known-limitations) · [License](#license)
+[Downloading](#downloading-a-release) · [Installing from source](#installing-from-a-fresh-copy) · [Starting it](#starting-it) · [Connecting it to Companion](#connecting-it-to-companion) · [Using it on an iPad](#using-it-on-an-ipad) · [Widgets](#widgets) · [Screens](#screens) · [Screen lock](#screen-lock) · [Automation](#automation) · [Controlling it from Companion](#controlling-booth-dashboard-from-companion) · [Known limitations](#known-limitations) · [License](#license)
 
 ---
+
+## Downloading a release
+
+The easiest way to get it is a ready-built download from this repository's **Releases** page. Download `Booth-Dashboard-<version>-macOS.zip`, double-click it to unzip it, and move the **Booth Dashboard** folder wherever you want to keep it (for example your Desktop or Applications folder). Keep the folder together: `Booth Dashboard.app` runs the server from the files next to it, and saves your dashboard in a `data` folder beside it. You still need **[Node.js](https://nodejs.org) 18 or later** (see the requirements below), but you don't need to build anything. The Companion module is in the `companion-module` folder as `booth-dashboard-<version>.tgz`, and is also attached to each release on its own.
+
+### The macOS security warning
+
+**Booth Dashboard isn't signed with an Apple Developer ID or notarized by Apple.** It's only "ad-hoc" signed, which proves the files haven't changed since they were built but doesn't say who built them. So when you open a downloaded copy, macOS (Gatekeeper) warns that it can't check the app for malicious software, or that it's from an unidentified developer, and won't open it.
+
+**To open it**, after moving the folder where you'll keep it, run this once in Terminal (drag the Booth Dashboard folder onto the Terminal window to fill in its path):
+
+```bash
+xattr -dr com.apple.quarantine "/path/to/Booth Dashboard"
+```
+
+This removes the "downloaded from the internet" mark from everything in that folder, so macOS treats it like files you made yourself. Only do this if you downloaded it from this repository's Releases page. Doing it for the whole folder matters, for three reasons:
+- **The app**: macOS opens it without the warning.
+- **App Translocation**: macOS runs a downloaded app that still has the mark from a hidden temporary location. From there the app can't find `server.js` beside it and won't start the server.
+- **The NDI helper (`bin/ndi-bridge`) and the `.command` files**: they get the same mark, and macOS would block them too.
+
+**Without Terminal:** double-click `Booth Dashboard.app`, close the warning, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the message about Booth Dashboard. (On macOS 14 and earlier, Control-click the app and choose **Open** instead.) You may need to do the same for each `.command` file and for the NDI helper. If the menu bar app then says it can't find the server, use the Terminal command above.
+
+**If you'd rather not trust a download**, build it yourself from the source (below). A copy you build on your own Mac never gets the mark, so macOS opens it without a warning.
 
 ## Installing from a fresh copy
 
@@ -40,7 +63,7 @@ It runs on a Mac with Node.js and has no other dependencies.
 5. **Set it up:** the first run creates a `data` folder with blank settings and an empty dashboard. Open **Settings** to point it at Companion (**Companion**) and to set a lock PIN and edit PIN (**PINs**). Nothing in `data` is ever committed (it's in `.gitignore`); `settings.example.json` shows what its settings file holds.
 6. **The Companion module** (optional, lets Companion control the screens): in the `companion-module` folder run `npm install`, then `npm run package`. Import the `booth-dashboard-<version>.tgz` it makes into Companion (see **Controlling Booth Dashboard from Companion**).
 
-The menu bar app is built and signed on your own Mac, so macOS opens it without a warning. If you copy a built app to another Mac, macOS may ask you to confirm it the first time (Control-click → Open).
+The menu bar app is built and ad-hoc signed on your own Mac, so macOS opens it without a warning. If you copy a built app to another Mac over the internet (or AirDrop), it gets the same warning as a download; see **The macOS security warning** above.
 
 ## Starting it
 
