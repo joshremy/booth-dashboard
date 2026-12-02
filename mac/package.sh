@@ -76,14 +76,65 @@ codesign --force --sign - "$APP/Contents/MacOS/ndi-bridge"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 
-# 7. The disk image: the app and a shortcut to Applications to drag it onto
+# 7. The disk image: the app, a shortcut to Applications to drag it onto, the Terminal command,
+#    and a background picture with the steps (mac/dmg/). Finder lays out the window, so the first
+#    time macOS asks whether Terminal may control Finder: click OK.
 say "Making the disk image"
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/booth-dashboard-dmg.XXXXXX")"
-trap 'rm -rf "$STAGE"' EXIT
+VOL="Booth Dashboard"
+MNT="/Volumes/$VOL"
+[ -e "$MNT" ] && { echo "A disk called \"$VOL\" is open. Eject it in Finder, then run this again."; exit 1; }
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/booth-dashboard-dmg.XXXXXX")"
+STAGE="$WORK/stage"
+trap 'hdiutil detach "$MNT" -quiet -force 2>/dev/null; rm -rf "$WORK"' EXIT
+mkdir -p "$STAGE/.background"
 ditto "$APP" "$STAGE/Booth Dashboard.app"
 ln -s /Applications "$STAGE/Applications"
+cp "mac/dmg/Finish installing.html" "$STAGE/"
+# The background picture, drawn at 1x and 2x (Retina) and combined into one TIFF
+for SDK in $(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX*.sdk /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX*.sdk 2>/dev/null | sort -r); do
+  swiftc -O -sdk "$SDK" -module-cache-path "$WORK/cache" -o "$WORK/draw" mac/dmg/background.swift 2>"$WORK/err.txt" && break
+done
+[ -x "$WORK/draw" ] || { cat "$WORK/err.txt"; echo "Couldn't build mac/dmg/background.swift"; exit 1; }
+"$WORK/draw" "$WORK"
+tiffutil -cathidpicheck "$WORK/background.png" "$WORK/background@2x.png" -out "$STAGE/.background/background.tiff" >/dev/null 2>&1
+
+# A writable image to arrange, then a compressed copy of it to share
+SIZE=$(( $(du -sm "$STAGE" | cut -f1) + 40 ))
+hdiutil create -quiet -volname "$VOL" -srcfolder "$STAGE" -fs HFS+ -format UDRW -size ${SIZE}m "$WORK/rw.dmg"
+hdiutil attach -quiet -readwrite -noverify -noautoopen "$WORK/rw.dmg"
+osascript <<APPLESCRIPT || echo "Warning: Finder couldn't lay out the window (was Terminal allowed to control Finder?). The disk image still works, with a plain window."
+tell application "Finder"
+  tell disk "$VOL"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set the bounds of container window to {200, 120, 920, 588}
+    set opts to the icon view options of container window
+    set arrangement of opts to not arranged
+    set icon size of opts to 88
+    set text size of opts to 13
+    set background picture of opts to file ".background:background.tiff"
+    set position of item "Booth Dashboard.app" of container window to {190, 165}
+    set position of item "Applications" of container window to {530, 165}
+    set position of item "Finish installing.html" of container window to {600, 338}
+    set extension hidden of item "Finish installing.html" of container window to true
+    update without registering applications
+    delay 1
+    close
+    open
+    delay 1
+    close
+  end tell
+end tell
+APPLESCRIPT
+for i in {1..20}; do [ -f "$MNT/.DS_Store" ] && break; sleep 0.5; done
+rm -rf "$MNT/.fseventsd" "$MNT/.Trashes"
+chmod -Rf go-w "$MNT" 2>/dev/null || true
+sync
+hdiutil detach "$MNT" -quiet || { sleep 2; hdiutil detach "$MNT" -quiet -force; }
 rm -f "$DMG"
-hdiutil create -quiet -volname "Booth Dashboard" -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 "$DMG"
+hdiutil convert "$WORK/rw.dmg" -quiet -format UDZO -imagekey zlib-level=9 -o "$DMG"
 
 say "Done"
 du -sh "$APP" "$DMG" "$OUT"/booth-dashboard-companion-module-*.tgz

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finish installing Booth Dashboard</title>
+<style>
+  :root {
+    --bg: #f3f5f8; --card: #ffffff; --ink: #1c2129; --muted: #5f6b7c; --line: #d3d9e2;
+    --accent: #2e73f2; --code-bg: #1f2430; --code-ink: #d9ebff; --ok: #1f9d55;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16191f; --card: #1f232b; --ink: #e8ecf2; --muted: #9aa5b5; --line: #323946; --code-bg: #0e1116; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  }
+  main { width: 100%; max-width: 720px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 22px; }
+  ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
+  li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; }
+  li > * { min-width: 0; }
+  .n { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+  li p { margin: 3px 0 0; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .cmd { display: flex; gap: 8px; align-items: stretch; margin-top: 10px; }
+  code {
+    flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; border-radius: 10px;
+    background: var(--code-bg); color: var(--code-ink); font: 13px/1.4 ui-monospace, Menlo, monospace;
+    user-select: all; -webkit-user-select: all;
+  }
+  button {
+    flex: none; border: 0; border-radius: 10px; padding: 0 18px; min-height: 42px; cursor: pointer;
+    background: var(--accent); color: #fff; font: 600 14px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  button:hover { filter: brightness(1.08); }
+  button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+  button.done { background: var(--ok); }
+  kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; }
+  .note { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  @media (max-width: 520px) { .cmd { flex-direction: column; } button { min-height: 44px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Finish installing Booth Dashboard</h1>
+  <p class="lead">macOS blocks Booth Dashboard the first time, because it isn’t notarized by Apple. One Terminal command fixes that.</p>
+  <ol>
+    <li><span class="n">1</span><p><strong>Drag Booth Dashboard onto Applications</strong> in the disk window.</p></li>
+    <li><span class="n">2</span><div>
+      <p><strong>Copy this command:</strong></p>
+      <div class="cmd">
+        <code id="cmd">xattr -dr com.apple.quarantine "/Applications/Booth Dashboard.app"</code>
+        <button id="copy" type="button">Copy</button>
+      </div>
+    </div></li>
+    <li><span class="n">3</span><div>
+      <p><strong>Open Terminal, paste it and press Return.</strong></p>
+      <p class="hint">Terminal is in Applications › Utilities, or press <kbd>⌘</kbd> <kbd>Space</kbd> and type “Terminal”. Paste with <kbd>⌘</kbd> <kbd>V</kbd>. It prints nothing if it worked.</p>
+    </div></li>
+    <li><span class="n">4</span><p><strong>Open Booth Dashboard from Applications.</strong> Its icon appears in the menu bar.</p></li>
+  </ol>
+  <p class="note">You only need to do this once, and again after downloading a new version. Only run it for a copy of Booth Dashboard downloaded from the project’s GitHub Releases page. It removes macOS’s “downloaded from the internet” mark from the app, nothing else.</p>
+</main>
+<script>
+  const btn = document.getElementById('copy');
+  const text = document.getElementById('cmd').textContent;
+  function fallbackCopy() {
+    const t = document.createElement('textarea');
+    t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    t.remove();
+    return ok;
+  }
+  btn.addEventListener('click', async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { ok = fallbackCopy(); }
+    if (!ok) {
+      // Last resort: select the command so ⌘C copies it.
+      const r = document.createRange(); r.selectNodeContents(document.getElementById('cmd'));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      btn.textContent = 'Press ⌘C';
+      return;
+    }
+    btn.textContent = 'Copied ✓'; btn.classList.add('done');
+    setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('done'); }, 2500);
+  });
+</script>
+</body>
+</html>

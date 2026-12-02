@@ -27,9 +27,9 @@ It runs on a Mac with Node.js and has no other dependencies.
 
 The easiest way to get it is the ready-built app from this repository's **Releases** page. It has everything inside it, including its own copy of Node.js, so there's nothing else to install.
 
-1. Download `Booth-Dashboard-<version>.dmg` and double-click it.
-2. Drag **Booth Dashboard** onto the **Applications** folder in the window that opens, then eject the disk image.
-3. Before opening it the first time, run the one Terminal command under **The macOS security warning** below, or macOS will block it.
+1. Download `Booth-Dashboard-<version>.dmg` and double-click it. A window opens with two steps.
+2. Drag **Booth Dashboard** onto the **Applications** folder, following the arrow.
+3. Double-click **Finish installing** in the same window and follow its steps: it shows the one Terminal command to paste (with a **Copy** button) and why it's needed (see **The macOS security warning** below). Then eject the disk image and open Booth Dashboard from Applications.
 
 **Requirements for the download:** a Mac running **macOS 13.5 (Ventura) or later**, Apple silicon or Intel (the Node.js inside the app needs 13.5). Companion, the screens and NDI are as listed under **Installing from a fresh copy** below.
 
