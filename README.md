@@ -29,7 +29,7 @@ The easiest way to get it is the ready-built app from this repository's **Releas
 
 1. Download `Booth-Dashboard-<version>.dmg` and double-click it.
 2. Drag **Booth Dashboard** onto the **Applications** folder in the window that opens, then eject the disk image.
-3. Open **Booth Dashboard** from Applications. The first time, macOS shows a security warning; see below.
+3. Before opening it the first time, run the one Terminal command under **The macOS security warning** below, or macOS will block it.
 
 **Requirements for the download:** a Mac running **macOS 13.5 (Ventura) or later**, Apple silicon or Intel (the Node.js inside the app needs 13.5). Companion, the screens and NDI are as listed under **Installing from a fresh copy** below.
 
@@ -41,19 +41,21 @@ The easiest way to get it is the ready-built app from this repository's **Releas
 
 ### The macOS security warning
 
-**Booth Dashboard isn't signed with an Apple Developer ID or notarized by Apple.** Its own parts are only "ad-hoc" signed, which proves the files haven't changed since they were built but doesn't say who built them. (The Node.js inside it keeps its official signature from the Node.js Foundation.) So the first time you open a downloaded copy, macOS (Gatekeeper) says it can't check the app for malicious software, and won't open it.
+**Booth Dashboard isn't signed with an Apple Developer ID or notarized by Apple.** Its own parts are only "ad-hoc" signed, which proves the files haven't changed since they were built but doesn't say who built them. (The Node.js inside it keeps its official signature from the Node.js Foundation.) So the first time you open a downloaded copy, macOS blocks it with a message like *"Apple could not verify 'Booth Dashboard' is free of malware…"* or *"'Booth Dashboard' is damaged and can't be opened."* The app isn't damaged. macOS has marked it as downloaded from the internet (quarantined), and it won't open apps from developers Apple doesn't know.
 
-**To open it:**
-1. Move it to **Applications** first (see above), then double-click it. When the warning appears, click **Done** (or **OK**), not **Move to Trash**.
-2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about Booth Dashboard. Enter your password if asked, then click **Open Anyway** again.
-
-You only need to do this once; after that it opens normally. On macOS 14 and earlier you can instead Control-click the app in Applications and choose **Open**.
-
-If that doesn't work, you can remove the "downloaded from the internet" mark in Terminal. Only do this for a copy you downloaded from this repository's Releases page:
+**To fix it, run this once in Terminal** after dragging the app into Applications:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/Booth Dashboard.app"
 ```
+
+1. Open **Terminal** (in Applications → Utilities, or search for it with Spotlight: ⌘-Space, then type Terminal).
+2. Paste the command above and press **Return**. It prints nothing if it worked.
+3. Open **Booth Dashboard** from Applications as normal.
+
+This removes the quarantine mark from the app only, so macOS stops blocking it. You only need to do it once per download, and again after downloading an update. Only run it for a copy you downloaded from this repository's Releases page.
+
+**Without Terminal:** after the warning appears, click **Done** (not **Move to Trash**), go to **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to the message about Booth Dashboard. If the warning keeps coming back, use the Terminal command instead.
 
 **If you'd rather not trust a download**, build it yourself from the source (below). A copy you build on your own Mac never gets the mark, so macOS opens it without a warning.
 
