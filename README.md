@@ -6,8 +6,7 @@ It runs on a Mac with Node.js and has no other dependencies.
 
 > **Independent project.** Booth Dashboard is not affiliated with, sponsored by or endorsed by Bitfocus AS. “Bitfocus” and “Companion” are used only to describe what it works with. It was built with AI assistance.
 
-<!-- Screenshot placeholder: add docs/screenshots/operate-ipad.png, then replace this comment and the line below with ![The dashboard on an iPad](docs/screenshots/operate-ipad.png) -->
-> 📷 *Screenshot: a dashboard in Operate mode on an iPad.*
+![The dashboard on an iPad](docs/screenshots/operate-ipad.png)
 
 ## What it does
 
@@ -113,8 +112,7 @@ The menu bar app's source is `mac/BoothDashboardMenu.swift`. Run `mac/build.sh` 
 
 Faders and dials talk to Companion through custom variables; see **Faders, dials & channel strips → Companion variables** below. To have Companion control the screens instead, install the included module (see **Controlling Booth Dashboard from Companion**).
 
-<!-- Screenshot placeholder: add docs/screenshots/editor.png, then replace this comment and the line below with ![The editor](docs/screenshots/editor.png) -->
-> 📷 *Screenshot: the editor, with the toolbar along the top, a page on the canvas and the Properties panel on the right.*
+![The editor](docs/screenshots/editor.png)
 
 ## Using it on an iPad
 
@@ -173,8 +171,7 @@ To reuse a page you've built, click an empty spot on its canvas and choose **Sav
 
 ## Where things are (Edit mode)
 
-<!-- Screenshot placeholder: add docs/screenshots/settings.png, then replace this comment and the line below with ![Settings](docs/screenshots/settings.png) -->
-> 📷 *Screenshot: the Settings window, with its topics down the left.*
+![Settings](docs/screenshots/settings.png)
 
 - **Toolbar, left:** adding things (Companion buttons, widgets, **Camera ▾** and **Tools ▾**), then **Undo / Redo** and the editing aids **Snap**, **Guides** and **Status bar**.
 - **Toolbar, right (always in view):** **Automation**, **Screens** and **⚙ Settings**, then **▶ Operate**. On narrower screens Automation and Screens show just their icons (hover for their names).
@@ -402,8 +399,7 @@ Each page can have its own transition, played when a screen in Operate mode swit
 
 ## Screens
 
-<!-- Screenshot placeholder: add docs/screenshots/screens-panel.png, then replace this comment and the line below with ![The Screens panel](docs/screenshots/screens-panel.png) -->
-> 📷 *Screenshot: the Screens panel, with a live preview of each connected screen.*
+![The Screens panel](docs/screenshots/screens-panel.png)
 
 The **Screens** button in the Edit toolbar (its green number is how many other screens are in Operate mode) opens a live list of every device that has the dashboard open right now. Each card shows:
 - **Identify**, which makes that screen show its name in big letters for a few seconds (and **Identify all** at the top does every screen at once) — handy for telling the iPads apart.
@@ -426,8 +422,7 @@ A screen that's asleep or has the app in the background is marked as such; scree
 
 ## Screen lock
 
-<!-- Screenshot placeholder: add docs/screenshots/lock-screen.png, then replace this comment and the line below with ![The lock screen](docs/screenshots/lock-screen.png) -->
-> 📷 *Screenshot: a locked iPad showing the lock screen and its number pad.*
+![The lock screen](docs/screenshots/lock-screen.png)
 
 Lock a screen so nobody can use the dashboard on it until they type the **lock PIN** — e.g. iPads left in the room between services.
 
@@ -445,8 +440,7 @@ Lock a screen so nobody can use the dashboard on it until they type the **lock P
 
 ## Inactivity screen
 
-<!-- Screenshot placeholder: add docs/screenshots/inactivity-screen.png, then replace this comment and the line below with ![The inactivity screen](docs/screenshots/inactivity-screen.png) -->
-> 📷 *Screenshot: a dimmed iPad showing the clock and “Tap anywhere to wake”.*
+![The inactivity screen](docs/screenshots/inactivity-screen.png)
 
 When nobody has touched a screen for a while, it dims and shows a calm screen with a clock and **Tap anywhere to wake**. It's off until you turn it on.
 
