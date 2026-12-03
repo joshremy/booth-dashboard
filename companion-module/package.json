@@ -18,5 +18,9 @@
     "node": "^22.20"
   },
   "packageManager": "npm",
-  "description": "Control the Booth Dashboard app from Companion"
+  "description": "Control the Booth Dashboard app from Companion",
+  "overrides": {
+    "tar": "~7.5.24",
+    "cross-spawn": "^7.1.2"
+  }
 }
