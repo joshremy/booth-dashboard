@@ -85,6 +85,167 @@ function showFrame(el, url) {
   if (img && img.src !== url) img.src = url;
   el._ndiSrc = url;
   overlay(el);
+  if (img) scheduleOverlay(el, img);
+}
+
+// ---------------------------------------------------------------- picture overlays
+// Tap a video widget in Operate mode to cycle: off -> rule of thirds -> histogram -> both.
+// The choice is remembered per widget on this device only (localStorage).
+export const OVERLAYS = [
+  { label: 'Overlay off', thirds: false, hist: false },
+  { label: 'Rule of thirds', thirds: true, hist: false },
+  { label: 'Histogram', thirds: false, hist: true },
+  { label: 'Thirds + histogram', thirds: true, hist: true },
+];
+const overlayIdx = new Map(); // widget id -> index into OVERLAYS
+let histScratch = null; // small offscreen canvas the histogram is measured on
+
+function overlayOf(el) {
+  const id = el._w && el._w.id;
+  if (id == null) return OVERLAYS[0];
+  if (!overlayIdx.has(id)) {
+    let v = 0;
+    try { v = parseInt(localStorage.getItem('ndiov:' + id) || '0', 10); } catch {}
+    overlayIdx.set(id, v >= 0 && v < OVERLAYS.length ? v : 0);
+  }
+  return OVERLAYS[overlayIdx.get(id)];
+}
+
+/** Tap handler: go to the next overlay and say which one it is. */
+export function cycleOverlay(el) {
+  const id = el._w && el._w.id;
+  if (id == null) return;
+  overlayOf(el); // make sure the saved value is loaded first
+  const next = (overlayIdx.get(id) + 1) % OVERLAYS.length;
+  overlayIdx.set(id, next);
+  try { localStorage.setItem('ndiov:' + id, String(next)); } catch {}
+  toast(el, OVERLAYS[next].label);
+  const img = el.querySelector('.ndi-img');
+  if (img) scheduleOverlay(el, img);
+}
+
+function toast(el, text) {
+  const face = el.querySelector('.w-face');
+  if (!face) return;
+  let t = face.querySelector('.ndi-ov-toast');
+  if (!t) { t = document.createElement('div'); t.className = 'ndi-ov-toast'; face.appendChild(t); }
+  t.textContent = text;
+  clearTimeout(el._ovToastTimer);
+  el._ovToastTimer = setTimeout(() => t.remove(), 1300);
+}
+
+function clearOverlay(el) {
+  const cv = el.querySelector('.ndi-ov');
+  if (cv && el._ovDrawn) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  el._ovDrawn = false;
+}
+
+/** Draw (or clear) the overlay once the current frame has loaded. */
+function scheduleOverlay(el, img) {
+  const o = overlayOf(el);
+  if (!o.thirds && !o.hist) { clearOverlay(el); return; }
+  if (!img.src) return;
+  img.decode().then(() => { if (img.isConnected) drawOverlay(el, img); }, () => {});
+}
+
+function drawOverlay(el, img) {
+  const cv = el.querySelector('.ndi-ov');
+  const o = overlayOf(el);
+  if (!cv || (!o.thirds && !o.hist)) return;
+  const bw = cv.clientWidth, bh = cv.clientHeight;
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  if (!bw || !bh || !iw || !ih) return;
+  // sharp lines even when the whole canvas is scaled to fit the screen
+  const scale = Math.min(3, Math.max(1, (cv.getBoundingClientRect().width / bw) * (window.devicePixelRatio || 1)));
+  const pw = Math.round(bw * scale), ph = Math.round(bh * scale);
+  if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, bw, bh);
+  el._ovDrawn = true;
+
+  // where the picture actually is inside the widget (letterbox bars when fit = contain)
+  let x0 = 0, y0 = 0, w = bw, h = bh;
+  const fit = (el._w.ndi && el._w.ndi.fit) || 'contain';
+  if (fit === 'contain') {
+    const k = Math.min(bw / iw, bh / ih);
+    w = iw * k; h = ih * k; x0 = (bw - w) / 2; y0 = (bh - h) / 2;
+  }
+
+  if (o.thirds) {
+    const xs = [x0 + w / 3, x0 + (2 * w) / 3], ys = [y0 + h / 3, y0 + (2 * h) / 3];
+    const lines = () => {
+      ctx.beginPath();
+      for (const x of xs) { ctx.moveTo(x, y0); ctx.lineTo(x, y0 + h); }
+      for (const y of ys) { ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); }
+      ctx.stroke();
+    };
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.4)'; lines(); // dark edge so it shows on bright pictures
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.85)'; lines();
+    ctx.fillStyle = 'rgba(255,255,255,.9)';
+    for (const x of xs) for (const y of ys) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
+  }
+
+  if (o.hist) {
+    const now = performance.now();
+    if (!el._hist || now - (el._histAt || 0) > 100) { el._hist = measureHistogram(img, iw, ih); el._histAt = now; }
+    if (el._hist) {
+      const bx = Math.min(220, Math.max(90, bw * 0.32));
+      const by = Math.min(110, Math.max(45, bx * 0.5));
+      // sit in the bottom-right corner, unless the name label is there
+      const lab = el.querySelector('.ndi-label');
+      const labBR = lab && lab.style.bottom && lab.style.right;
+      paintHistogram(ctx, el._hist, labBR ? 8 : bw - bx - 8, bh - by - 8, bx, by);
+    }
+  }
+}
+
+/** Count R, G, B and brightness levels on a shrunken copy of the frame. */
+function measureHistogram(img, iw, ih) {
+  try {
+    if (!histScratch) histScratch = document.createElement('canvas');
+    const sw = 128, sh = Math.max(1, Math.round((128 * ih) / iw));
+    histScratch.width = sw; histScratch.height = sh;
+    const g = histScratch.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, sw, sh);
+    const px = g.getImageData(0, 0, sw, sh).data;
+    const r = new Uint32Array(256), gr = new Uint32Array(256), b = new Uint32Array(256), y = new Uint32Array(256);
+    for (let i = 0; i < px.length; i += 4) {
+      const R = px[i], G = px[i + 1], B = px[i + 2];
+      r[R]++; gr[G]++; b[B]++;
+      y[Math.round(0.2126 * R + 0.7152 * G + 0.0722 * B)]++; // Rec.709 brightness
+    }
+    return { y, r, g: gr, b };
+  } catch { return null; }
+}
+
+function paintHistogram(ctx, hst, x, y, w, h) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.6)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, 6); else ctx.rect(x, y, w, h);
+  ctx.fill();
+  const pad = 5, gx = x + pad, gy = y + pad, gw = w - pad * 2, gh = h - pad * 2;
+  // pure black / pure white pile up at the ends, so scale to the rest of the graph
+  let max = 1;
+  for (const arr of [hst.y, hst.r, hst.g, hst.b]) for (let i = 1; i < 255; i++) if (arr[i] > max) max = arr[i];
+  const at = (arr, i) => gy + gh - Math.min(1, arr[i] / max) * gh;
+  ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.lineWidth = 1; // quarter marks
+  ctx.beginPath();
+  for (let q = 1; q < 4; q++) { const qx = gx + (gw * q) / 4; ctx.moveTo(qx, gy); ctx.lineTo(qx, gy + gh); }
+  ctx.stroke();
+  ctx.beginPath(); // brightness, filled
+  ctx.moveTo(gx, gy + gh);
+  for (let i = 0; i < 256; i++) ctx.lineTo(gx + (gw * i) / 255, at(hst.y, i));
+  ctx.lineTo(gx + gw, gy + gh); ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fill();
+  ctx.lineWidth = 1;
+  for (const [arr, col] of [[hst.r, 'rgba(255,90,90,.9)'], [hst.g, 'rgba(80,230,110,.9)'], [hst.b, 'rgba(100,150,255,.9)']]) {
+    ctx.beginPath();
+    for (let i = 0; i < 256; i++) { const px = gx + (gw * i) / 255, py = at(arr, i); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+    ctx.strokeStyle = col; ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /** Text shown over a tile when there's no picture. */

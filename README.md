@@ -375,6 +375,7 @@ Browsers can't receive NDI directly. The dashboard computer receives the NDI str
   - **Medium:** 960 px, 20 fps.
   - **High:** 1280 px, 30 fps.
   - You can override the frame rate or width per widget.
+- **Picture overlays:** in Operate mode, tap a video to cycle its overlay: **off → rule of thirds → histogram → thirds + histogram → off**. The name of the overlay shows briefly. The histogram shows brightness (white) and red, green and blue levels. Each video remembers its own choice on that screen. A video that has tap actions keeps running them when tapped and doesn't cycle overlays.
 - **Sharing:** each source is received only once, however many screens show it, and it stops a few seconds after nobody is watching.
 - **Latency:** expect it to be slightly behind the program feed. This is for confidence monitoring, not frame-accurate preview.
 - **Rebuilding:** `ndi/build.sh` recompiles the helper if it's ever needed.

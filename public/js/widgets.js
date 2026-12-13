@@ -1,7 +1,7 @@
 // Widget rendering + Operate-mode interaction (buttons, faders, dials, meters...)
 import { S, effective, varValue, resolveTemplate, sendAction, setLocalValue, setPage, bus, feedbackLoc, actionHasLoc, toast, testRule, liveOp } from './state.js';
 import { confirmDialog, choiceDialog } from './ui.js';
-import { restoreNdi, requestFor } from './ndi.js';
+import { restoreNdi, requestFor, cycleOverlay } from './ndi.js';
 import { paintJoystick, paintRocker, ptzDown, ptzHoldStart, ptzOneShot } from './ptz.js';
 import { liquidSupported, setLiquid } from './liquid.js';
 import { runLockAction } from './lock.js';
@@ -638,7 +638,7 @@ function paintDial(el, face, e, st, img) {
 function paintNdi(el, face, e, st) {
   const c = el._w.ndi || {};
   el._ndiReq = requestFor(el._w);
-  face.innerHTML = `<img class="ndi-img" alt="" style="object-fit:${c.fit || 'contain'}"><div class="ndi-msg"></div>`;
+  face.innerHTML = `<img class="ndi-img" alt="" style="object-fit:${c.fit || 'contain'}"><div class="ndi-msg"></div><canvas class="ndi-ov"></canvas>`;
   if (c.showLabel !== false && e.label) {
     const pos = c.labelPos || 'bottom-left';
     const [v, hz] = pos.split('-');
@@ -984,6 +984,12 @@ function chain(el, fn) {
 }
 
 function attachOperate(el) {
+  // Tapping a video (with no tap actions of its own) cycles its picture overlay: off, thirds, histogram, both.
+  el.addEventListener('click', () => {
+    if (S.mode !== 'operate' || el._w.type !== 'ndi' || el._w.actions?.length) return;
+    if (el.classList.contains('disabled') || el.classList.contains('hidden-by-rule')) return;
+    cycleOverlay(el);
+  });
   el.addEventListener('pointerdown', (ev) => {
     if (S.mode !== 'operate') return;
     const w = el._w;

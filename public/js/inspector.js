@@ -1467,6 +1467,7 @@ function ndiSection(w) {
     h('div', { class: 'grid2' },
       h('label', { class: 'field' }, h('span', {}, 'Frame rate (blank = preset)'), number(w, 'ndi.fps', { min: 1, max: 60, placeholder: 'auto' })),
       h('label', { class: 'field' }, h('span', {}, 'Max width px (blank = preset)'), number(w, 'ndi.width', { min: 160, max: 3840, step: 10, placeholder: 'auto' }))),
+    h('div', { class: 'hint' }, 'In Operate mode, tap the video to cycle the picture overlay: off, rule of thirds, histogram, then both. (Not available while this video has tap actions.)'),
     field('Picture fit', seg(w, 'ndi.fit', [['contain', 'Fit (letterbox)'], ['cover', 'Fill (crop)'], ['fill', 'Stretch']])),
     check(w, 'ndi.showLabel', 'Show name on the video', { rerender: true, defTrue: true }),
     field('Name position', select(w, 'ndi.labelPos', [['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right'], ['top-left', 'Top left'], ['top-center', 'Top center'], ['top-right', 'Top right']])),
