@@ -85,7 +85,7 @@ function showFrame(el, url) {
   if (img && img.src !== url) img.src = url;
   el._ndiSrc = url;
   overlay(el);
-  if (img) scheduleOverlay(el, img);
+  scheduleOverlay(el);
 }
 
 // ---------------------------------------------------------------- picture overlays
@@ -120,8 +120,11 @@ export function cycleOverlay(el) {
   overlayIdx.set(id, next);
   try { localStorage.setItem('ndiov:' + id, String(next)); } catch {}
   toast(el, OVERLAYS[next].label);
-  const img = el.querySelector('.ndi-img');
-  if (img) scheduleOverlay(el, img);
+  const cv = el.querySelector('.ndi-ov');
+  if (cv) cv._ovKey = null; // force a fresh draw for the new mode
+  el._ovAt = 0;
+  scheduleOverlay(el);
+  setTimeout(() => scheduleOverlay(el), 150); // in case a draw was still in flight
 }
 
 function toast(el, text) {
@@ -137,26 +140,55 @@ function toast(el, text) {
 function clearOverlay(el) {
   const cv = el.querySelector('.ndi-ov');
   if (cv && el._ovDrawn) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  if (cv) cv._ovKey = null;
   el._ovDrawn = false;
 }
 
-/** Draw (or clear) the overlay once the current frame has loaded. */
-function scheduleOverlay(el, img) {
-  const o = overlayOf(el);
-  if (!o.thirds && !o.hist) { clearOverlay(el); return; }
-  if (!img.src) return;
-  img.decode().then(() => { if (img.isConnected) drawOverlay(el, img); }, () => {});
+/** How big the overlay canvas should be drawn: sharp even when the whole canvas is scaled to fit the screen. */
+function overlayScale(cv, bw) {
+  return Math.min(3, Math.max(1, (cv.getBoundingClientRect().width / bw) * (window.devicePixelRatio || 1)));
 }
 
-function drawOverlay(el, img) {
+/**
+ * Update the overlay for the newest frame. This is deliberately light: it never touches the visible <img>,
+ * the thirds are only redrawn when something about the picture or widget size changed, and the histogram
+ * is refreshed about 7 times a second instead of on every frame (redrawing every frame made the video flicker).
+ */
+function scheduleOverlay(el) {
+  const o = overlayOf(el);
+  if (!o.thirds && !o.hist) { clearOverlay(el); return; }
+  const url = el._ndiSrc;
+  const cv = el.querySelector('.ndi-ov');
+  if (!url || !cv) return;
+  const now = performance.now();
+  if (o.hist) {
+    if (now - (el._ovAt || 0) < 150) return;
+  } else {
+    const bw = cv.clientWidth, bh = cv.clientHeight, d = el._ovDims;
+    if (d && cv._ovKey === [overlayIdx.get(el._w.id), bw, bh, d[0], d[1], overlayScale(cv, bw || 1)].join('|')) return;
+  }
+  if (el._ovBusy) return;
+  el._ovBusy = true;
+  el._ovAt = now;
+  const im = new Image(); // a private copy, so the visible picture is never disturbed
+  im.src = url;
+  im.decode().then(() => {
+    el._ovBusy = false;
+    if (el.isConnected) drawOverlay(el, im);
+  }, () => { el._ovBusy = false; });
+}
+
+function drawOverlay(el, im) {
   const cv = el.querySelector('.ndi-ov');
   const o = overlayOf(el);
   if (!cv || (!o.thirds && !o.hist)) return;
   const bw = cv.clientWidth, bh = cv.clientHeight;
-  const iw = img.naturalWidth, ih = img.naturalHeight;
+  const iw = im.naturalWidth, ih = im.naturalHeight;
   if (!bw || !bh || !iw || !ih) return;
-  // sharp lines even when the whole canvas is scaled to fit the screen
-  const scale = Math.min(3, Math.max(1, (cv.getBoundingClientRect().width / bw) * (window.devicePixelRatio || 1)));
+  el._ovDims = [iw, ih];
+  const scale = overlayScale(cv, bw);
+  if (!o.hist) cv._ovKey = [overlayIdx.get(el._w.id), bw, bh, iw, ih, scale].join('|');
+  else cv._ovKey = null;
   const pw = Math.round(bw * scale), ph = Math.round(bh * scale);
   if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
   const ctx = cv.getContext('2d');
@@ -182,13 +214,11 @@ function drawOverlay(el, img) {
     };
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.4)'; lines(); // dark edge so it shows on bright pictures
     ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.85)'; lines();
-    ctx.fillStyle = 'rgba(255,255,255,.9)';
-    for (const x of xs) for (const y of ys) { ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill(); }
   }
 
   if (o.hist) {
     const now = performance.now();
-    if (!el._hist || now - (el._histAt || 0) > 100) { el._hist = measureHistogram(img, iw, ih); el._histAt = now; }
+    if (!el._hist || now - (el._histAt || 0) > 100) { el._hist = measureHistogram(im, iw, ih); el._histAt = now; }
     if (el._hist) {
       const bx = Math.min(220, Math.max(90, bw * 0.32));
       const by = Math.min(110, Math.max(45, bx * 0.5));
