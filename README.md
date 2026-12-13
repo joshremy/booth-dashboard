@@ -92,6 +92,8 @@ Built this way, `Booth Dashboard.app` stays in the project folder and runs the s
 
 **Building the standalone app and disk image** (what the Releases page has): run `zsh mac/package.sh`. It builds the menu bar app and NDI helper, packages the Companion module, downloads the official Node.js builds for Apple silicon and Intel from nodejs.org (checking them against nodejs.org's published checksums), puts it all inside one app, and makes a `.dmg`. Everything goes in the `build` folder, which isn't kept in git. A copy you send to another Mac gets the same security warning as a download; see **The macOS security warning** above.
 
+**Releases are built by GitHub.** When `main` gets a version in `package.json` that has no release yet, the **Release** workflow (`.github/workflows/release.yml`) runs `mac/package.sh` on one of GitHub's Macs and publishes `v<version>` with the `.dmg`, the Companion module `.tgz`, and the notes in `release-notes/<version>.md`. To release: bump the version, add the notes file, and push to `main`.
+
 ## Starting it
 
 | How | What it does |

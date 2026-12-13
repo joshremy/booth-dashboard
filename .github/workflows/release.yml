@@ -1,0 +1,53 @@
+# Builds the Mac app on GitHub's Macs and publishes the release, whenever main gets a version
+# (package.json) that has no release yet. The notes come from release-notes/<version>.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Is this version already released?
+        id: v
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$V is already released: nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            [ -f "release-notes/$V.md" ] || { echo "::error::Add release-notes/$V.md before releasing v$V"; exit 1; }
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the app and the disk image
+        if: steps.v.outputs.new == 'true'
+        run: zsh mac/package.sh
+
+      - name: Publish the release
+        if: steps.v.outputs.new == 'true'
+        run: |
+          V=${{ steps.v.outputs.version }}
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Booth Dashboard $V" --notes-file "release-notes/$V.md" \
+            "build/Booth-Dashboard-$V.dmg" build/booth-dashboard-companion-module-*.tgz

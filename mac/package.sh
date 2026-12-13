@@ -103,7 +103,8 @@ tiffutil -cathidpicheck "$WORK/background.png" "$WORK/background@2x.png" -out "$
 SIZE=$(( $(du -sm "$STAGE" | cut -f1) + 40 ))
 hdiutil create -quiet -volname "$VOL" -srcfolder "$STAGE" -fs HFS+ -format UDRW -size ${SIZE}m "$WORK/rw.dmg"
 hdiutil attach -quiet -readwrite -noverify -noautoopen "$WORK/rw.dmg"
-osascript <<APPLESCRIPT || echo "Warning: Finder couldn't lay out the window (was Terminal allowed to control Finder?). The disk image still works, with a plain window."
+# (perl alarm: give up after 5 minutes rather than hang, e.g. on a build machine with nobody to click OK)
+perl -e 'alarm shift; exec @ARGV' 300 osascript <<APPLESCRIPT || echo "Warning: Finder couldn't lay out the window (was Terminal allowed to control Finder?). The disk image still works, with a plain window."
 tell application "Finder"
   tell disk "$VOL"
     open

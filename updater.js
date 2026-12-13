@@ -120,7 +120,8 @@ class Updater {
       const dmg = (rel.assets || []).find((a) => /^Booth-Dashboard-.*\.dmg$/i.test(a.name));
       this.saved.latest = {
         version: String(rel.tag_name || '').replace(/^v/i, ''),
-        notes: String(rel.body || '').slice(0, 8000),
+        // the release's "Download" section is for people installing by hand: not shown in the app
+        notes: String(rel.body || '').split(/^##\s*(?:Download|Installing)\b/im)[0].trim().slice(0, 8000),
         url: rel.html_url || RELEASES_PAGE,
         dmg: dmg ? { name: dmg.name, url: dmg.browser_download_url, size: dmg.size, digest: dmg.digest || '' } : null,
       };
