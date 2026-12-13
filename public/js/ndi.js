@@ -82,10 +82,13 @@ function elsFor(key) {
 
 function showFrame(el, url) {
   const img = el.querySelector('.ndi-img');
+  if (img && !img._ovHook) { // update the overlays once each new frame has finished loading
+    img._ovHook = true;
+    img.addEventListener('load', () => scheduleOverlay(el));
+  }
   if (img && img.src !== url) img.src = url;
   el._ndiSrc = url;
   overlay(el);
-  scheduleOverlay(el);
 }
 
 // ---------------------------------------------------------------- picture overlays
@@ -120,11 +123,8 @@ export function cycleOverlay(el) {
   overlayIdx.set(id, next);
   try { localStorage.setItem('ndiov:' + id, String(next)); } catch {}
   toast(el, OVERLAYS[next].label);
-  const cv = el.querySelector('.ndi-ov');
-  if (cv) cv._ovKey = null; // force a fresh draw for the new mode
-  el._ovAt = 0;
+  el._hist = null; // measure straight away
   scheduleOverlay(el);
-  setTimeout(() => scheduleOverlay(el), 150); // in case a draw was still in flight
 }
 
 function toast(el, text) {
@@ -137,104 +137,105 @@ function toast(el, text) {
   el._ovToastTimer = setTimeout(() => t.remove(), 1300);
 }
 
-function clearOverlay(el) {
-  const cv = el.querySelector('.ndi-ov');
-  if (cv && el._ovDrawn) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
-  if (cv) cv._ovKey = null;
-  el._ovDrawn = false;
-}
-
-/** How big the overlay canvas should be drawn: sharp even when the whole canvas is scaled to fit the screen. */
+/** How big the overlay canvases are drawn: sharp even when the whole canvas is scaled to fit the screen. */
 function overlayScale(cv, bw) {
   return Math.min(3, Math.max(1, (cv.getBoundingClientRect().width / bw) * (window.devicePixelRatio || 1)));
 }
 
+function clearThirds(cv) {
+  if (cv._ovKey != null) cv.getContext('2d').clearRect(0, 0, cv.width, cv.height);
+  cv._ovKey = null;
+}
+
+function clearOverlay(el) {
+  const cv = el.querySelector('.ndi-ov');
+  if (cv) clearThirds(cv);
+  const hc = el.querySelector('.ndi-hist');
+  if (hc) hc.style.display = 'none';
+  el._hist = null;
+}
+
 /**
- * Update the overlay for the newest frame. This is deliberately light: it never touches the visible <img>,
- * the thirds are only redrawn when something about the picture or widget size changed, and the histogram
- * is refreshed about 7 times a second instead of on every frame (redrawing every frame made the video flicker).
+ * Keep the overlays up to date for the newest frame. This is deliberately light, because anything heavy here
+ * showed up as flicker in the video: it only reads the picture that is already on screen (no extra decoding),
+ * the thirds are redrawn only when the picture or widget size changes, and the histogram is a small canvas of
+ * its own that is refreshed about 4 times a second.
  */
 function scheduleOverlay(el) {
   const o = overlayOf(el);
+  const cv = el.querySelector('.ndi-ov'), hc = el.querySelector('.ndi-hist'), img = el.querySelector('.ndi-img');
+  if (!cv || !hc || !img) return;
   if (!o.thirds && !o.hist) { clearOverlay(el); return; }
-  const url = el._ndiSrc;
-  const cv = el.querySelector('.ndi-ov');
-  if (!url || !cv) return;
-  const now = performance.now();
-  if (o.hist) {
-    if (now - (el._ovAt || 0) < 150) return;
-  } else {
-    const bw = cv.clientWidth, bh = cv.clientHeight, d = el._ovDims;
-    if (d && cv._ovKey === [overlayIdx.get(el._w.id), bw, bh, d[0], d[1], overlayScale(cv, bw || 1)].join('|')) return;
-  }
-  if (el._ovBusy) return;
-  el._ovBusy = true;
-  el._ovAt = now;
-  const im = new Image(); // a private copy, so the visible picture is never disturbed
-  im.src = url;
-  im.decode().then(() => {
-    el._ovBusy = false;
-    if (el.isConnected) drawOverlay(el, im);
-  }, () => { el._ovBusy = false; });
+  if (!img.complete || !img.naturalWidth) return; // the next frame will try again
+  if (o.thirds) drawThirds(el, cv, img); else clearThirds(cv);
+  if (o.hist) drawHist(el, cv, hc, img); else { hc.style.display = 'none'; el._hist = null; }
 }
 
-function drawOverlay(el, im) {
-  const cv = el.querySelector('.ndi-ov');
-  const o = overlayOf(el);
-  if (!cv || (!o.thirds && !o.hist)) return;
+function drawThirds(el, cv, img) {
   const bw = cv.clientWidth, bh = cv.clientHeight;
-  const iw = im.naturalWidth, ih = im.naturalHeight;
-  if (!bw || !bh || !iw || !ih) return;
-  el._ovDims = [iw, ih];
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  if (!bw || !bh) return;
+  const fit = (el._w.ndi && el._w.ndi.fit) || 'contain';
   const scale = overlayScale(cv, bw);
-  if (!o.hist) cv._ovKey = [overlayIdx.get(el._w.id), bw, bh, iw, ih, scale].join('|');
-  else cv._ovKey = null;
+  const key = [bw, bh, iw, ih, fit, scale].join('|');
+  if (cv._ovKey === key) return;
+  cv._ovKey = key;
   const pw = Math.round(bw * scale), ph = Math.round(bh * scale);
   if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
   const ctx = cv.getContext('2d');
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, bw, bh);
-  el._ovDrawn = true;
 
   // where the picture actually is inside the widget (letterbox bars when fit = contain)
   let x0 = 0, y0 = 0, w = bw, h = bh;
-  const fit = (el._w.ndi && el._w.ndi.fit) || 'contain';
   if (fit === 'contain') {
     const k = Math.min(bw / iw, bh / ih);
     w = iw * k; h = ih * k; x0 = (bw - w) / 2; y0 = (bh - h) / 2;
   }
+  const xs = [x0 + w / 3, x0 + (2 * w) / 3], ys = [y0 + h / 3, y0 + (2 * h) / 3];
+  const lines = () => {
+    ctx.beginPath();
+    for (const x of xs) { ctx.moveTo(x, y0); ctx.lineTo(x, y0 + h); }
+    for (const y of ys) { ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); }
+    ctx.stroke();
+  };
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.4)'; lines(); // dark edge so it shows on bright pictures
+  ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.85)'; lines();
+}
 
-  if (o.thirds) {
-    const xs = [x0 + w / 3, x0 + (2 * w) / 3], ys = [y0 + h / 3, y0 + (2 * h) / 3];
-    const lines = () => {
-      ctx.beginPath();
-      for (const x of xs) { ctx.moveTo(x, y0); ctx.lineTo(x, y0 + h); }
-      for (const y of ys) { ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y); }
-      ctx.stroke();
-    };
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.4)'; lines(); // dark edge so it shows on bright pictures
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.85)'; lines();
+function drawHist(el, cv, hc, img) {
+  const now = performance.now();
+  if (el._hist && now - (el._histAt || 0) < 250) return;
+  const bw = cv.clientWidth, bh = cv.clientHeight;
+  if (!bw || !bh) return;
+  const hst = measureHistogram(img, img.naturalWidth, img.naturalHeight);
+  if (!hst) return;
+  el._hist = hst; el._histAt = now;
+  const bx = Math.round(Math.min(220, Math.max(90, bw * 0.32)));
+  const by = Math.round(Math.min(110, Math.max(45, bx * 0.5)));
+  // bottom-right corner, unless the name label is there
+  const lab = el.querySelector('.ndi-label');
+  const left = lab && lab.style.bottom && lab.style.right ? 8 : bw - bx - 8;
+  const scale = overlayScale(cv, bw);
+  const pw = Math.round(bx * scale), ph = Math.round(by * scale);
+  const geo = [left, bh - by - 8, bx, by].join('|');
+  if (hc._geo !== geo) {
+    hc._geo = geo;
+    hc.style.left = left + 'px'; hc.style.top = bh - by - 8 + 'px'; hc.style.width = bx + 'px'; hc.style.height = by + 'px';
   }
-
-  if (o.hist) {
-    const now = performance.now();
-    if (!el._hist || now - (el._histAt || 0) > 100) { el._hist = measureHistogram(im, iw, ih); el._histAt = now; }
-    if (el._hist) {
-      const bx = Math.min(220, Math.max(90, bw * 0.32));
-      const by = Math.min(110, Math.max(45, bx * 0.5));
-      // sit in the bottom-right corner, unless the name label is there
-      const lab = el.querySelector('.ndi-label');
-      const labBR = lab && lab.style.bottom && lab.style.right;
-      paintHistogram(ctx, el._hist, labBR ? 8 : bw - bx - 8, bh - by - 8, bx, by);
-    }
-  }
+  if (hc.width !== pw || hc.height !== ph) { hc.width = pw; hc.height = ph; }
+  hc.style.display = 'block';
+  const ctx = hc.getContext('2d');
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, bx, by);
+  paintHistogram(ctx, hst, 0, 0, bx, by);
 }
 
 /** Count R, G, B and brightness levels on a shrunken copy of the frame. */
 function measureHistogram(img, iw, ih) {
   try {
     if (!histScratch) histScratch = document.createElement('canvas');
-    const sw = 128, sh = Math.max(1, Math.round((128 * ih) / iw));
+    const sw = 96, sh = Math.max(1, Math.round((96 * ih) / iw));
     histScratch.width = sw; histScratch.height = sh;
     const g = histScratch.getContext('2d', { willReadFrequently: true });
     g.drawImage(img, 0, 0, sw, sh);

@@ -638,7 +638,7 @@ function paintDial(el, face, e, st, img) {
 function paintNdi(el, face, e, st) {
   const c = el._w.ndi || {};
   el._ndiReq = requestFor(el._w);
-  face.innerHTML = `<img class="ndi-img" alt="" style="object-fit:${c.fit || 'contain'}"><div class="ndi-msg"></div><canvas class="ndi-ov"></canvas>`;
+  face.innerHTML = `<img class="ndi-img" alt="" style="object-fit:${c.fit || 'contain'}"><div class="ndi-msg"></div><canvas class="ndi-ov"></canvas><canvas class="ndi-hist"></canvas>`;
   if (c.showLabel !== false && e.label) {
     const pos = c.labelPos || 'bottom-left';
     const [v, hz] = pos.split('-');
