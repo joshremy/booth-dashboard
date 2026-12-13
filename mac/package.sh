@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 ROOT="$PWD"
 NODE_VERSION="${NODE_VERSION:-24.23.0}"      # the Node.js version put inside the app
 MIN_MACOS="13.5"                             # the oldest macOS that Node.js $NODE_VERSION runs on
-VERSION="$(node -p "require('./package.json').version")"
+VERSION="${VERSION:-$(node -p "require('./package.json').version")}"   # VERSION=0.9.0 builds an "older" copy, to test Check for Updates
 OUT="$ROOT/build"
 APP="$OUT/Booth Dashboard.app"
 CACHE="$OUT/node-cache"
@@ -41,7 +41,8 @@ cp bin/ndi-bridge "$APP/Contents/MacOS/ndi-bridge"
 
 # 3. The server and the web app
 say "Copying the server"
-cp server.js live.js ndi.js satellite.js companion-catalog.js package.json "$APP/Contents/Resources/app/"
+cp server.js live.js ndi.js satellite.js companion-catalog.js updater.js package.json "$APP/Contents/Resources/app/"
+node -e 'const [f, v] = process.argv.slice(1); const p = require(f); p.version = v; require("fs").writeFileSync(f, JSON.stringify(p, null, 2) + "\n")' "$APP/Contents/Resources/app/package.json" "$VERSION"
 cp -R public "$APP/Contents/Resources/app/public"
 cp LICENSE NOTICE.md "$APP/Contents/Resources/"
 find "$APP/Contents/Resources" -name .DS_Store -delete

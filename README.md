@@ -18,7 +18,7 @@ It runs on a Mac with Node.js and has no other dependencies.
 
 ## Contents
 
-[Downloading](#downloading-a-release) · [Installing from source](#installing-from-a-fresh-copy) · [Starting it](#starting-it) · [Connecting it to Companion](#connecting-it-to-companion) · [Using it on an iPad](#using-it-on-an-ipad) · [Widgets](#widgets) · [Screens](#screens) · [Screen lock](#screen-lock) · [Automation](#automation) · [Controlling it from Companion](#controlling-booth-dashboard-from-companion) · [Known limitations](#known-limitations) · [License](#license)
+[Downloading](#downloading-a-release) · [Updating](#updating) · [Installing from source](#installing-from-a-fresh-copy) · [Starting it](#starting-it) · [Connecting it to Companion](#connecting-it-to-companion) · [Using it on an iPad](#using-it-on-an-ipad) · [Widgets](#widgets) · [Screens](#screens) · [Screen lock](#screen-lock) · [Automation](#automation) · [Controlling it from Companion](#controlling-booth-dashboard-from-companion) · [Known limitations](#known-limitations) · [License](#license)
 
 ---
 
@@ -52,11 +52,24 @@ xattr -dr com.apple.quarantine "/Applications/Booth Dashboard.app"
 2. Paste the command above and press **Return**. It prints nothing if it worked.
 3. Open **Booth Dashboard** from Applications as normal.
 
-This removes the quarantine mark from the app only, so macOS stops blocking it. You only need to do it once per download, and again after downloading an update. Only run it for a copy you downloaded from this repository's Releases page.
+This removes the quarantine mark from the app only, so macOS stops blocking it. You only need to do it once per download. Updates installed with **Check for Updates** (below) don't need it, because the app downloads them itself. Only run it for a copy you downloaded from this repository's Releases page.
 
 **Without Terminal:** after the warning appears, click **Done** (not **Move to Trash**), go to **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to the message about Booth Dashboard. If the warning keeps coming back, use the Terminal command instead.
 
 **If you'd rather not trust a download**, build it yourself from the source (below). A copy you build on your own Mac never gets the mark, so macOS opens it without a warning.
+
+## Updating
+
+From version 1.1.0 on, Booth Dashboard updates itself. (Going from 1.0.0 to 1.1.0 is the last time you need to download it by hand.)
+
+- **Settings → Updates** shows the version you have, when it last checked, and a **Check for Updates** button. **Check for Updates…** in the menu bar menu opens it too.
+- **Check for updates automatically once a day** is on to start with. Turn it off there if you'd rather check yourself.
+- When a new version is on the Releases page, a pop-up offers it the next time you're in Edit mode on the dashboard computer, with what's new. It never pops up on screens in Operate mode or on iPads. The menu bar menu also shows **Update to … Available…**.
+  - **Install & Restart** downloads the new `.dmg` from GitHub, checks it against GitHub's checksum and its signature, puts the new app where the old one was, and reopens Booth Dashboard (quietly, in the menu bar). Open screens reconnect and reload by themselves. There's nothing to drag and no Terminal command to run, because macOS only quarantines files a browser downloads. Your dashboard and settings aren't touched.
+  - **Later** asks again next time. **Skip This Version** stops the pop-up for that version (you can still install it from Settings → Updates).
+- **If it can't install**, it tells you why and offers **Open Download Page**. For example: the app isn't in a folder your Mac user can change, or it was opened straight from the disk image. If the swap fails partway, the old app is put back and reopened. Details go in `update.log` in the data folder.
+- **The source version** (run with `node server.js` or built with `mac/build.sh`) can check for updates but not install them. Update it with `git pull`.
+- **The Companion module** inside Companion isn't updated for you. If a release changes it, choose **Save Companion Module…** in the menu bar menu and import it in Companion.
 
 ## Installing from a fresh copy
 
@@ -96,6 +109,7 @@ Click the sliders icon in the menu bar:
 - **Launch GUI (Editor)**, **Open Operate View**, **Open in Default Browser**, **Open Companion** (opens Companion's own web page).
 - **Restart Server / Stop Server / Start Server**, **Show Log** (opens in Console), **Show Data Folder**.
 - **Save Companion Module…** (the downloaded app only): saves the Companion module package so you can import it into Companion.
+- **Check for Updates…** opens **Settings → Updates** (see **Updating**). When a new version is out, **Update to … Available…** appears above it. The version you have is shown underneath.
 - **Launch at Login**: starts Booth Dashboard quietly in the menu bar when you log in (no editor window).
 - **Open Editor When App Starts**: turn off if you only want the menu bar icon when you open the app.
 - **Quit Booth Dashboard**: stops the server and removes the icon. iPads lose their connection until it's started again.
@@ -190,6 +204,7 @@ To reuse a page you've built, click an empty spot on its canvas and choose **Sav
   - **PINs:** set, change or turn off the lock PIN, and the edit PIN.
   - **NDI video:** whether the NDI runtime was found, and where.
   - **Network & backup:** export and import the dashboard, and the dashboard's port.
+  - **Updates:** the version you have, **Check for Updates**, and checking automatically once a day (see **Updating**). The daily-check switch saves straight away.
 - **Saving in Settings:**
   - Settings kept in the dashboard (Canvas, Styles, Screens, Inactivity screen, Lock screen, the lock PIN) save as you change them and reach every screen straight away.
   - Settings kept on the dashboard computer (the Companion connection, edit PIN, NDI library and port) can only be changed on that computer. They wait for **Save changes** at the bottom of the window (**Undo changes** puts them back), and closing with unsaved changes asks first.
@@ -507,7 +522,7 @@ Screens are named in Booth Dashboard's **Screens** panel. If an edit PIN is set 
 
 ## Settings and files
 
-- Everything for the whole dashboard is in **Settings** (see **Where things are**): the Companion address (blank = auto-detect on this computer), the Companion port (8000) and how often variables refresh (**Companion**); the dashboard port, 8080 (**Network & backup**); the Edit PIN and lock PIN (**PINs**); how a locked screen looks (**Lock screen**); and more.
+- Everything for the whole dashboard is in **Settings** (see **Where things are**): the Companion address (blank = auto-detect on this computer), the Companion port (8000) and how often variables refresh (**Companion**); the dashboard port, 8080 (**Network & backup**); the Edit PIN and lock PIN (**PINs**); how a locked screen looks (**Lock screen**); the version and **Check for Updates** (**Updates**); and more.
 - In Companion, **Settings → Protocols → HTTP API** must be enabled.
 - **The data folder** is `~/Library/Application Support/Booth Dashboard` for the downloaded app, or the `data` folder inside the project for the source version (the paths below are inside it; **Show Data Folder** in the menu bar menu opens it).
 - Your dashboard is saved automatically to `data/dashboard.json`. Rolling backups go in `data/backups/`. Live checklist and notes state is kept in `data/shared.json`, so it survives a restart. You can also **Export / Import** the dashboard from **Settings → Network & backup** (importing asks before it replaces anything).

@@ -12,6 +12,8 @@ const { Satellite } = require('./satellite');
 const { NDI } = require('./ndi');
 const { Live, automationSteps } = require('./live');
 const { CompanionCatalog } = require('./companion-catalog');
+const { Updater } = require('./updater');
+const APP_VERSION = require('./package.json').version;
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -36,6 +38,7 @@ const DEFAULT_SETTINGS = {
   editPin: '', // if set, network devices need this PIN to edit
   remoteControl: true, // let Companion (the Booth Dashboard module) control the screens
   lockPin: '', // 4–8 digits: unlocks a locked screen ('' = screen lock not set up)
+  autoUpdateCheck: true, // look for a new version on GitHub once a day
 };
 
 function readJSON(file, fallback) {
@@ -378,6 +381,16 @@ setInterval(() => {
   for (const c of clients) c.res.write(': ping\n\n');
 }, 15000);
 
+// ---------------------------------------------------------------- Check for Updates (Settings → Updates)
+const updater = new Updater({
+  root: ROOT,
+  dataDir: DATA,
+  version: APP_VERSION,
+  autoCheck: () => settings.autoUpdateCheck !== false,
+  broadcast: (update) => broadcast({ type: 'update', update }),
+  log: (m) => console.log(m),
+});
+
 // ---------------------------------------------------------------- connected screens (the editor's Screens panel)
 // Each open dashboard reports which device it is, its mode, the page it's showing and its screen
 // size; editors get the list live. Names given in the editor are kept per device.
@@ -598,9 +611,14 @@ function canEdit(req) {
   if (!settings.editPin || isLocalRequest(req)) return true;
   return req.headers['x-edit-pin'] === settings.editPin;
 }
+/** The new version for the menu bar menu ("Update to … Available"), or null. */
+function updateForMenu() {
+  const u = updater.state();
+  return u.available && u.skip !== u.latest ? u.latest : null;
+}
 function publicSettings(req) {
   const local = isLocalRequest(req);
-  const s = { ...settings, hasPin: !!settings.editPin, hasLockPin: !!settings.lockPin, isLocal: local, lanAddresses: lanAddresses() };
+  const s = { ...settings, hasPin: !!settings.editPin, hasLockPin: !!settings.lockPin, isLocal: local, lanAddresses: lanAddresses(), appVersion: APP_VERSION };
   if (!local) { delete s.editPin; delete s.lockPin; }
   return s;
 }
@@ -622,7 +640,7 @@ const server = http.createServer(async (req, res) => {
       clients.add(client);
       screensChanged();
       res.write(`retry: 1500\n\n`);
-      res.write(`data: ${JSON.stringify({ type: 'hello', dashboard, values: varValues, status: statusPayload(), buttons: Object.fromEntries(sat.states), live: live.snapshot(), locks: locksPayload() })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'hello', dashboard, values: varValues, status: statusPayload(), buttons: Object.fromEntries(sat.states), live: live.snapshot(), locks: locksPayload(), appVersion: APP_VERSION, update: updater.state() })}\n\n`);
       req.on('close', () => { clients.delete(client); screensChanged(); });
       return;
     }
@@ -773,7 +791,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/settings' && req.method === 'GET') return send(res, 200, publicSettings(req));
     // Used by the menu bar app to show what's going on.
     if (p === '/api/status' && req.method === 'GET') {
-      return send(res, 200, { companion: statusPayload(), clients: clients.size, port: settings.port, lanAddresses: lanAddresses(), uptime: Math.round(process.uptime()), pid: process.pid });
+      return send(res, 200, { companion: statusPayload(), clients: clients.size, port: settings.port, lanAddresses: lanAddresses(), uptime: Math.round(process.uptime()), pid: process.pid, version: APP_VERSION, update: updateForMenu() });
     }
     if (p === '/api/settings' && req.method === 'PUT') {
       if (!isLocalRequest(req)) return send(res, 403, { error: 'Settings can only be changed on the dashboard computer' });
@@ -801,6 +819,27 @@ const server = http.createServer(async (req, res) => {
       companion.ok = false;
       await resolveCompanion();
       return send(res, 200, { ok: true, restartRequired: prevPort !== settings.port, settings: publicSettings(req) });
+    }
+    // ---- Check for Updates. Anyone may look; only the dashboard computer can change or install.
+    if (p === '/api/update' && req.method === 'GET') return send(res, 200, updater.state());
+    if (p === '/api/update/check' && req.method === 'POST') {
+      if (!canEdit(req)) return send(res, 403, { error: 'Edit PIN required' });
+      return send(res, 200, await updater.check());
+    }
+    if (p.startsWith('/api/update/') && req.method === 'POST') {
+      if (!isLocalRequest(req)) return send(res, 403, { error: 'Updates can only be managed on the dashboard computer' });
+      const body = await readBody(req, 4096);
+      if (p === '/api/update/auto') {
+        settings.autoUpdateCheck = body.on !== false;
+        writeJSONAtomic(SETTINGS_FILE, settings);
+        updater.changed();
+        return send(res, 200, updater.state());
+      }
+      if (p === '/api/update/skip') { updater.skip(body.version); return send(res, 200, updater.state()); }
+      if (p === '/api/update/install') {
+        try { return send(res, 200, await updater.installUpdate()); }
+        catch (e) { return send(res, 409, { error: e.message }); }
+      }
     }
     if (p === '/api/auth' && req.method === 'POST') {
       const body = await readBody(req);
@@ -923,6 +962,7 @@ server.listen(settings.port, '0.0.0.0', async () => {
   for (const ip of lanAddresses()) console.log(`  On iPad / network:  http://${ip}:${settings.port}`);
   console.log('\n  Press Ctrl+C (or quit the app) to stop.\n');
   updateSatelliteSubs();
+  updater.startAuto();
   await resolveCompanion();
   if (!companion.ok) console.log('[companion] ' + companion.error);
   if (process.argv.includes('--open')) require('child_process').exec(`open http://localhost:${settings.port}`);

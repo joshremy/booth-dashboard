@@ -439,6 +439,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(item("Show Data Folder", "folder", #selector(showData)))
     if companionModuleURL != nil { menu.addItem(item("Save Companion Module…", "puzzlepiece.extension", #selector(saveCompanionModule))) }
 
+    // Updates (Settings → Updates in the editor)
+    menu.addItem(.separator())
+    if running, let v = status?["update"] as? String {
+      menu.addItem(item("Update to \(v) Available…", "arrow.down.circle.fill", #selector(checkForUpdates)))
+    }
+    menu.addItem(item("Check for Updates…", "arrow.triangle.2.circlepath", #selector(checkForUpdates)))
+    if running, let v = status?["version"] as? String { menu.addItem(info("Version \(v)")) }
+
     // Options
     menu.addItem(.separator())
     let login = item("Launch at Login", nil, #selector(toggleLogin))
@@ -460,6 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc func openEditor() { openGUI("edit") }
+  @objc func checkForUpdates() { openGUI("edit&settings=updates") }
   @objc func openOperate() { openGUI("operate") }
 
   @objc func openInBrowser() {

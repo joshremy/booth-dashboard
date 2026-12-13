@@ -14,6 +14,7 @@ import { openScreens, operateCount } from './screens.js';
 import { syncLock, lockPinDialog, lockScreens } from './lock.js';
 import { syncIdle, idleMessage, renderIdleMenu } from './idle.js';
 import { openSettings } from './settings.js';
+import { initUpdates } from './updates.js';
 import { liftPage, playTransition, isTransitioning, afterTransition } from './transitions.js';
 import { renderVariablesPanel, updateVariablesPanel, toggleCompanionSheet, closeCompanionSheet } from './panels.js';
 import { h, modal, promptDialog, closePopover, confirmDialog, contextMenu } from './ui.js';
@@ -585,6 +586,7 @@ async function setMode(mode) {
   $('#op-menu').classList.add('hidden');
   renderAll();
   if (mode === 'operate') requestWakeLock();
+  bus.emit('mode');
 }
 
 // ---------------------------------------------------------------- toolbar
@@ -953,7 +955,10 @@ async function boot() {
       if (p && S.pageId !== p.id) { S.pageId = p.id; renderAll(); }
     }
   });
+  initUpdates();
   connectEvents();
   renderStatus();
+  // ?settings=updates (the menu bar app's "Check for Updates…"): open Settings at that topic
+  if (params.get('settings') && S.mode === 'edit') setTimeout(() => openSettings(params.get('settings')), 300);
 }
 boot();

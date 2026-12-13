@@ -9,6 +9,7 @@ import { newWidgetStylePicker, menuStylePicker } from './inspector.js';
 import { inactivityPanel, idleCfg, timeLabel } from './idle.js';
 import { lockPinDialog, lockCfg, LOCK_DEFAULTS, lockView, previewLockScreen } from './lock.js';
 import { openScreens, pagePreview } from './screens.js';
+import { updatesPanel } from './updates.js';
 import { SKINS, newWidgetSkin, newWidgetGlass, menuSkin, menuGlass, menuSkinClasses } from './skins.js';
 
 const CANVAS_PRESETS = [
@@ -32,6 +33,7 @@ const TOPICS = [
   ['pins', 'PINs', 'password', 'Lock PIN and edit PIN', 'pin password code lock edit security unlock turn off'],
   ['ndi', 'NDI video', 'videocam', 'The NDI runtime', 'ndi video runtime library sdk camera'],
   ['backup', 'Network & backup', 'save', 'Port, export and import', 'network port backup export import restore file save'],
+  ['updates', 'Updates', 'system_update_alt', 'Version and Check for Updates', 'update updates version check new release download install upgrade github automatic daily about'],
 ];
 
 let win = null; // the open Settings window: { show(topic, opts) }
@@ -452,6 +454,9 @@ export function openSettings(topic = null, opts = {}) {
           field('Dashboard port (needs a restart)', compInput('port', { type: 'number' })),
           hint(`The port screens use to open the dashboard (now ${S.settings.port}). After changing it, restart Booth Dashboard and open the new address on each iPad.`)),
       ];
+    },
+    updates() {
+      return [updatesPanel({ group, hint, local, cleanup })];
     },
   };
 

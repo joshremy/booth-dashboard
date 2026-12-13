@@ -61,6 +61,8 @@ export const S = {
   timeOffset: 0, // server clock − this device's clock, so timers agree everywhere
   catalog: null, // full Companion variable list { groups: [{ label, vars: [[name, description]] }] }
   catalogDesc: new Map(), // "conn:name" -> description
+  appVersion: '', // the dashboard computer's Booth Dashboard version
+  update: null, // Check for Updates: what the server last found (see updates.js)
 };
 
 /** Every Companion variable with its description, grouped by connection (loaded on demand). */
@@ -255,6 +257,10 @@ export function connectEvents() {
       if (msg.live) { S.shared = msg.live.shared || {}; S.pings = msg.live.pings || {}; syncClock(msg.live.now); }
       if (!S.dirty) setDashboard(msg.dashboard);
       if (msg.locks) setLocks(msg.locks);
+      // the dashboard computer was updated (or rolled back) while this page was open: load the new web app
+      if (S.appVersion && msg.appVersion && msg.appVersion !== S.appVersion) { location.reload(); return; }
+      S.appVersion = msg.appVersion;
+      if (msg.update) { S.update = msg.update; bus.emit('update'); }
       bus.emit('status');
       bus.emit('vars', null);
       bus.emit('buttons', null);
@@ -279,6 +285,9 @@ export function connectEvents() {
       if (msg.screen === 'all' || msg.screen === device.id) bus.emit('remote', msg);
     } else if (msg.type === 'locks') {
       setLocks(msg.locks);
+    } else if (msg.type === 'update') {
+      S.update = msg.update;
+      bus.emit('update');
     } else if (msg.type === 'screens') {
       S.screens = msg.screens || [];
       bus.emit('screens');
