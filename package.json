@@ -1,6 +1,6 @@
 {
   "name": "booth-dashboard",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Touch dashboard creator/editor for Bitfocus Companion",
   "main": "server.js",
   "scripts": { "start": "node server.js" },
