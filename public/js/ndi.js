@@ -8,6 +8,7 @@ let requests = []; // what we last asked for
 const idToKey = new Map();
 const status = new Map(); // key -> { status, detail }
 const urls = new Map(); // key -> object URL of the latest frame
+const frameBlobs = new Map(); // key -> the latest frame itself (for the histogram worker)
 let container = null;
 export const ndiInfo = { status: null }; // server's NDI status (library, sources) from the hello message
 
@@ -39,6 +40,7 @@ function connect() {
     const kl = dv.getUint16(0);
     const key = new TextDecoder().decode(new Uint8Array(buf, 2, kl));
     const blob = new Blob([new Uint8Array(buf, 2 + kl)], { type: 'image/jpeg' });
+    frameBlobs.set(key, blob);
     const url = URL.createObjectURL(blob);
     const old = urls.get(key);
     urls.set(key, url);
@@ -205,12 +207,35 @@ function drawThirds(el, cv, img) {
 
 function drawHist(el, cv, hc, img) {
   const now = performance.now();
-  if (el._hist && now - (el._histAt || 0) < 250) return;
+  if (el._histBusy || (el._hist && now - (el._histAt || 0) < 250)) return;
+  if (!cv.clientWidth || !cv.clientHeight) return;
+  const wk = getHistWorker();
+  if (!wk) { // very old browser: measure on the main thread instead
+    const hst = measureHistogram(img, img.naturalWidth, img.naturalHeight);
+    if (hst) { el._hist = hst; el._histAt = now; paintHist(el, hst); }
+    return;
+  }
+  const key = el._ndiReq && idToKey.get(el._ndiReq.id);
+  const blob = key && frameBlobs.get(key);
+  if (!blob) return;
+  // The measuring happens in a background thread; the screen thread only draws the little graph.
+  el._histBusy = true;
+  const id = ++histSeq;
+  histWait.set(id, (res) => {
+    el._histBusy = false;
+    if (!res || !el.isConnected || !overlayOf(el).hist) return;
+    el._hist = res; el._histAt = performance.now();
+    paintHist(el, res);
+  });
+  setTimeout(() => { if (histWait.delete(id)) el._histBusy = false; }, 1500); // never get stuck waiting
+  wk.postMessage({ id, blob });
+}
+
+function paintHist(el, hst) {
+  const cv = el.querySelector('.ndi-ov'), hc = el.querySelector('.ndi-hist');
+  if (!cv || !hc) return;
   const bw = cv.clientWidth, bh = cv.clientHeight;
   if (!bw || !bh) return;
-  const hst = measureHistogram(img, img.naturalWidth, img.naturalHeight);
-  if (!hst) return;
-  el._hist = hst; el._histAt = now;
   const bx = Math.round(Math.min(220, Math.max(90, bw * 0.32)));
   const by = Math.round(Math.min(110, Math.max(45, bx * 0.5)));
   // bottom-right corner, unless the name label is there
@@ -229,6 +254,52 @@ function drawHist(el, cv, hc, img) {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, bx, by);
   paintHistogram(ctx, hst, 0, 0, bx, by);
+}
+
+// Background thread that counts brightness and colour levels. (Reading pixels back on the screen thread made
+// the iPad's video flicker.) Its code is written as a function and sent over as text.
+function histWorkerMain() {
+  let cv = null;
+  self.onmessage = async (e) => {
+    const id = e.data.id;
+    try {
+      const bmp = await createImageBitmap(e.data.blob);
+      const sw = 96, sh = Math.max(1, Math.round((96 * bmp.height) / bmp.width));
+      if (!cv) cv = new OffscreenCanvas(sw, sh);
+      cv.width = sw; cv.height = sh;
+      const g = cv.getContext('2d', { willReadFrequently: true });
+      g.drawImage(bmp, 0, 0, sw, sh);
+      if (bmp.close) bmp.close();
+      const px = g.getImageData(0, 0, sw, sh).data;
+      const y = new Uint32Array(256), r = new Uint32Array(256), gr = new Uint32Array(256), b = new Uint32Array(256);
+      for (let i = 0; i < px.length; i += 4) {
+        const R = px[i], G = px[i + 1], B = px[i + 2];
+        r[R]++; gr[G]++; b[B]++;
+        y[Math.round(0.2126 * R + 0.7152 * G + 0.0722 * B)]++;
+      }
+      self.postMessage({ id, y, r, g: gr, b }, [y.buffer, r.buffer, gr.buffer, b.buffer]);
+    } catch (err) {
+      self.postMessage({ id, error: true });
+    }
+  };
+}
+
+let histWorker = null; // null = not tried yet, false = not available
+let histSeq = 0;
+const histWait = new Map(); // request id -> callback
+
+function getHistWorker() {
+  if (histWorker !== null) return histWorker || null;
+  histWorker = false;
+  try {
+    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return null;
+    const url = URL.createObjectURL(new Blob(['(' + histWorkerMain.toString() + ')()'], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    w.onmessage = (e) => { const cb = histWait.get(e.data.id); histWait.delete(e.data.id); if (cb) cb(e.data.error ? null : e.data); };
+    w.onerror = () => { histWorker = false; for (const cb of histWait.values()) cb(null); histWait.clear(); };
+    histWorker = w;
+  } catch { histWorker = false; }
+  return histWorker || null;
 }
 
 /** Count R, G, B and brightness levels on a shrunken copy of the frame. */
