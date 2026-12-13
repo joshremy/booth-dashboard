@@ -258,7 +258,9 @@ export function connectEvents() {
       if (!S.dirty) setDashboard(msg.dashboard);
       if (msg.locks) setLocks(msg.locks);
       // the dashboard computer was updated (or rolled back) while this page was open: load the new web app
-      if (S.appVersion && msg.appVersion && msg.appVersion !== S.appVersion) { location.reload(); return; }
+      // (also when this page was waiting for an update to restart the server, or the server is too old to say its version)
+      const restarted = S.update?.install?.phase === 'restart';
+      if (S.appVersion && (msg.appVersion !== S.appVersion || restarted)) { location.reload(); return; }
       S.appVersion = msg.appVersion;
       if (msg.update) { S.update = msg.update; bus.emit('update'); }
       bus.emit('status');
