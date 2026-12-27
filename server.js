@@ -10,6 +10,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { Satellite } = require('./satellite');
 const { NDI } = require('./ndi');
+const { Tracker } = require('./tracker');
 const { Live, automationSteps } = require('./live');
 const { CompanionCatalog } = require('./companion-catalog');
 const { Updater } = require('./updater');
@@ -497,8 +498,15 @@ function remoteState() {
   for (const s of screens) devices.set(s.device, { device: s.device, name: s.name, connected: true });
   for (const d of devices.values()) d.locked = isLocked(d.device);
   const lists = [];
-  for (const p of dashboard.pages || []) for (const w of p.widgets || []) if (w.type === 'checklist' && (w.list?.mode || 'checklist') !== 'notes') lists.push({ id: w.id, name: w.label || 'Checklist', page: p.name });
+  for (const p of dashboard.pages || []) for (const w of p.widgets || []) if (w.type === 'checklist' && (w.list?.mode || 'checklist') !== 'notes') {
+    const items = w.list?.items || [];
+    const checked = live.listState(w).checked || {};
+    const done = items.filter((i) => checked[i.id]).length;
+    lists.push({ id: w.id, name: w.label || 'Checklist', page: p.name, done, total: items.length, items: items.map((i) => ({ id: i.id, text: String(i.text || '').slice(0, 80), done: !!checked[i.id] })) });
+  }
   return {
+    cameras: trackedCameras(),
+    checks: deviceChecks(),
     enabled: settings.remoteControl !== false,
     pages: pagesInOrder().map((p) => ({ id: p.id, name: p.name, label: pageLabelOf(p), parentId: p.parentId || null })),
     screens,
@@ -513,6 +521,43 @@ function remoteState() {
     checklists: lists,
   };
 }
+/** Cameras that have an auto tracking widget on the dashboard, with what each is doing (for Companion). */
+function trackedCameras() {
+  const out = new Map();
+  for (const p of dashboard.pages || []) for (const w of p.widgets || []) {
+    if ((w.type !== 'track' && w.type !== 'trackbtns') || !w.track?.host) continue;
+    const cfg = Tracker.norm(w.track);
+    if (out.has(cfg.key)) continue;
+    const cam = ndi.tracker.cams.get(cfg.key);
+    const st = cam ? cam.status() : null;
+    const ndiName = st?.picture?.kind === 'ndi' ? st.picture.name : cfg.ndi;
+    out.set(cfg.key, {
+      id: cfg.key, widget: w.id, name: ndiName || (w.label && w.label !== 'Auto tracking' ? w.label : cfg.host), host: cfg.host,
+      tracking: !!st?.tracking, phase: st?.phase || 'idle', size: st?.size || null, text: st?.text || '',
+    });
+  }
+  return [...out.values()];
+}
+/** Status Board network checks (ping / port), with their latest result (for Companion). */
+function deviceChecks() {
+  const out = [];
+  const seen = new Set();
+  const snap = live.snapshot().pings || {};
+  for (const p of dashboard.pages || []) for (const w of p.widgets || []) {
+    if (w.type !== 'status') continue;
+    for (const it of w.status?.items || []) {
+      if (it.kind !== 'ping' || !String(it.host || '').trim()) continue;
+      const port = parseInt(it.port, 10);
+      const key = port > 0 && port < 65536 ? `${String(it.host).trim()}:${port}` : String(it.host).trim();
+      const id = `${w.id}:${it.id}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const r = snap[key];
+      out.push({ id, name: it.name || key, target: key, ok: r ? r.ok : null, ms: r?.ms ?? null });
+    }
+  }
+  return out;
+}
 let remoteTimer = null;
 function remoteChanged() {
   if (!remoteClients.size) return;
@@ -524,6 +569,7 @@ function remoteChanged() {
 }
 setInterval(() => { for (const c of remoteClients) c.write(': ping\n\n'); }, 15000);
 const REMOTE_COMMANDS = ['page', 'mode', 'message', 'clear-message', 'identify', 'reload'];
+const TRACK_SIZES = ['shoulders', 'waist', 'full', 'wide'];
 function applyScreenInfo(c, q) {
   if (q.device != null) c.device = clip(q.device, 40);
   if (q.name != null) c.name = clip(q.name);
@@ -562,7 +608,7 @@ const catalog = new CompanionCatalog({
 const live = new Live({
   file: SHARED_FILE,
   getDashboard: () => dashboard,
-  broadcast: (m) => broadcast(m),
+  broadcast: (m) => { broadcast(m); if (m.type === 'shared' || m.type === 'pings') remoteChanged(); },
   runAction: (a) => runAction(a),
   setLock: (target, on) => setLock(target, on),
   writeVar: (name, value) => (companion.ok ? writeCustomVar(name, value) : Promise.reject(new Error('offline'))),
@@ -690,6 +736,33 @@ const server = http.createServer(async (req, res) => {
           const rule = (dashboard.automations || []).find((a) => a.id === b.id || (a.name || '').toLowerCase() === String(b.id || '').toLowerCase());
           if (!rule) return send(res, 404, { error: 'No such automation event' });
           try { live.fireAutomation(rule, true); } catch (e) { return send(res, 409, { error: e.message }); }
+          return send(res, 200, { ok: true });
+        }
+        if (cmd === 'track') {
+          // auto tracking from Companion: start / stop / toggle a camera, or reframe it
+          const cam = trackedCameras().find((c) => c.id === b.camera || c.name.toLowerCase() === String(b.camera || '').toLowerCase() || c.host === b.camera);
+          if (!cam && b.action !== 'stop-all') return send(res, 404, { error: 'No auto tracking camera called “' + (b.camera || '') + '”' });
+          if (b.action === 'stop-all') { ndi.tracker.stopAll('Stopped from Companion.'); return send(res, 200, { ok: true }); }
+          const w = live.widget(cam.widget);
+          const t = w.track || {};
+          const size = TRACK_SIZES.includes(b.size) ? b.size : null;
+          const opts = { cam: t, speed: t.speed, tilt: t.tilt !== false, zoom: t.zoom !== false };
+          const start = (sz) => ndi.tracker.command(null, { ...opts, cmd: 'start', size: sz || (t.shot && t.shot !== 'auto' ? t.shot : null) });
+          if (b.action === 'start') start(size);
+          else if (b.action === 'stop') ndi.tracker.command(null, { ...opts, cmd: 'stop' });
+          else if (b.action === 'toggle') cam.tracking ? ndi.tracker.command(null, { ...opts, cmd: 'stop' }) : start(size);
+          else if (b.action === 'size') { if (!size) return send(res, 400, { error: 'Pick a framing' }); ndi.tracker.command(null, { ...opts, cmd: 'size', size }); }
+          else return send(res, 400, { error: 'Unknown tracking action' });
+          remoteChanged();
+          return send(res, 200, { ok: true });
+        }
+        if (cmd === 'checklist-tick') {
+          const w = live.widget(b.id);
+          if (!w || w.type !== 'checklist') return send(res, 404, { error: 'No such checklist' });
+          const want = String(b.item || '').trim().toLowerCase();
+          const item = (w.list?.items || []).find((i) => i.id === b.item || String(i.text || i.label || '').trim().toLowerCase() === want);
+          if (!item) return send(res, 404, { error: 'No such item on that checklist' });
+          live.op(w.id, { op: 'toggle', item: item.id, value: b.value === 'tick' ? true : b.value === 'untick' ? false : undefined });
           return send(res, 200, { ok: true });
         }
         if (cmd === 'checklist-reset') {
@@ -943,6 +1016,7 @@ const server = http.createServer(async (req, res) => {
 
 // ---------------------------------------------------------------- NDI video
 const ndi = new NDI(() => settings);
+ndi.tracker.onChange = () => remoteChanged(); // auto tracking started / stopped / reframed: tell Companion
 // Quitting stops any camera auto tracking is moving, then lets the signal end the server as before.
 for (const sig of ['SIGTERM', 'SIGINT']) {
   process.on(sig, () => {

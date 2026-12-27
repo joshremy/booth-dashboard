@@ -1,8 +1,9 @@
 // Booth Dashboard — Companion module
 // Lets Companion control the Booth Dashboard app: switch screens to a page (all screens or one),
 // step through pages, show a message, lock / unlock screens, identify or reload screens, switch
-// Operate/Edit mode, run an Automation event and reset a checklist. Feedbacks and variables show which
-// page each screen is on and whether it's locked.
+// Operate/Edit mode, run an Automation event, reset or tick a checklist, and start / stop / reframe PTZ auto
+// tracking. Feedbacks and variables show which page each screen is on and whether it's locked, what each
+// tracking camera is doing, checklist progress and Status Board devices.
 import { InstanceBase, InstanceStatus, combineRgb } from '@companion-module/base'
 import { DashboardClient } from './client.js'
 
@@ -14,7 +15,15 @@ const GREEN = combineRgb(22, 163, 74)
 const AMBER = combineRgb(217, 119, 6)
 const PURPLE = combineRgb(124, 58, 237)
 
-const EMPTY_STATE = { enabled: true, pages: [], screens: [], devices: [], automations: [], checklists: [], lock: { all: false, pinSet: false } }
+const RED = combineRgb(220, 38, 38)
+const EMPTY_STATE = { enabled: true, pages: [], screens: [], devices: [], automations: [], checklists: [], cameras: [], checks: [], lock: { all: false, pinSet: false } }
+const FRAMINGS = [
+	{ id: 'shoulders', label: 'Close (shoulders up)', short: 'CLOSE' },
+	{ id: 'waist', label: 'Waist up', short: 'WAIST' },
+	{ id: 'full', label: 'Full length', short: 'FULL' },
+	{ id: 'wide', label: 'Thirds (full size, head on the upper third)', short: 'THIRDS' },
+]
+const FRAMING_NAME = { shoulders: 'Close', waist: 'Waist', full: 'Full', wide: 'Thirds' }
 const AUTOMATION_KIND = { message: 'message', lock: 'lock / unlock', page: 'switch page' }
 
 /** A safe, readable variable id from a screen name: "Front of House iPad" → "front_of_house_ipad". */
@@ -32,6 +41,9 @@ export default class BoothDashboardInstance extends InstanceBase {
 		this.state = EMPTY_STATE
 		this.defsKey = ''
 		this.slugs = new Map() // device id → variable-safe name
+		this.camSlugs = new Map()
+		this.listSlugs = new Map()
+		this.checkSlugs = new Map()
 		this.updateDefinitions()
 		this.connect()
 	}
@@ -119,7 +131,9 @@ export default class BoothDashboardInstance extends InstanceBase {
 			this.state.pages.map((p) => [p.id, p.label]),
 			this.state.devices.map((d) => [d.device, d.name, d.connected]),
 			this.state.automations.map((a) => [a.id, a.name, a.kinds?.join('+') || a.action]),
-			this.state.checklists.map((c) => [c.id, c.name]),
+			this.state.checklists.map((c) => [c.id, c.name, (c.items || []).map((i) => [i.id, i.text])]),
+			this.state.cameras.map((c) => [c.id, c.name]),
+			this.state.checks.map((c) => [c.id, c.name]),
 		])
 		if (key === this.defsKey) return
 		this.defsKey = key
@@ -128,6 +142,11 @@ export default class BoothDashboardInstance extends InstanceBase {
 		const slugs = new Map()
 		for (const d of this.state.devices) slugs.set(d.device, slugify(d.name, used))
 		this.slugs = slugs
+		// and for cameras, checklists and Status Board checks (their own name spaces)
+		const slugSet = (list, key = 'id') => { const u = new Set(); return new Map(list.map((x) => [x[key], slugify(x.name, u)])) }
+		this.camSlugs = slugSet(this.state.cameras)
+		this.listSlugs = slugSet(this.state.checklists)
+		this.checkSlugs = slugSet(this.state.checks)
 		this.setActionDefinitions(this.actionDefinitions())
 		this.setFeedbackDefinitions(this.feedbackDefinitions())
 		this.setVariableDefinitions(this.variableDefinitions())
@@ -137,6 +156,7 @@ export default class BoothDashboardInstance extends InstanceBase {
 	// ------------------------------------------------------------- actions
 	actionDefinitions() {
 		const pages = this.pageChoices()
+		const cameraOpt = { type: 'dropdown', id: 'camera', label: 'Camera', default: this.state.cameras[0]?.id ?? '', choices: this.cameraChoices(), allowCustom: true, tooltip: 'Cameras that have an Auto tracking widget on the dashboard (or type its name or IP address)' }
 		const screenAll = { type: 'dropdown', id: 'screen', label: 'Screen', default: 'all', choices: this.screenChoices([{ id: 'all', label: 'All screens' }]), allowCustom: true }
 		return {
 			go_page: {
@@ -262,7 +282,55 @@ export default class BoothDashboardInstance extends InstanceBase {
 				],
 				callback: async (a) => this.send({ command: 'checklist-reset', id: a.options.id }),
 			},
+			tick_checklist: {
+				name: 'Tick / untick a checklist item',
+				options: [
+					{
+						type: 'dropdown',
+						id: 'item',
+						label: 'Item',
+						default: this.itemChoices()[0]?.id ?? '',
+						choices: this.itemChoices(),
+					},
+					{ type: 'dropdown', id: 'value', label: 'Do', default: 'toggle', choices: [{ id: 'tick', label: 'Tick' }, { id: 'untick', label: 'Untick' }, { id: 'toggle', label: 'Toggle' }] },
+				],
+				callback: async (a) => {
+					const [id, item] = String(a.options.item || '').split('|')
+					return this.send({ command: 'checklist-tick', id, item, value: a.options.value })
+				},
+			},
+			// ---- auto tracking (cameras with an Auto tracking widget on the dashboard)
+			track: {
+				name: 'Auto tracking: start / stop a camera',
+				description: 'Track follows whoever is nearest the middle of the shot, framed as picked here (or as set on the widget).',
+				options: [
+					cameraOpt,
+					{ type: 'dropdown', id: 'action', label: 'Do', default: 'toggle', choices: [{ id: 'start', label: 'Start tracking' }, { id: 'stop', label: 'Stop tracking' }, { id: 'toggle', label: 'Start if stopped, stop if tracking' }] },
+					{ type: 'dropdown', id: 'size', label: 'Framing', default: '', choices: [{ id: '', label: 'As set on the widget' }, ...FRAMINGS], isVisibleExpression: `$(options:action) != 'stop'` },
+				],
+				callback: async (a) => this.send({ command: 'track', camera: a.options.camera, action: a.options.action, size: a.options.size || undefined }),
+			},
+			track_framing: {
+				name: 'Auto tracking: change the framing',
+				description: 'Reframes a camera that is tracking (or starts tracking with that framing).',
+				options: [cameraOpt, { type: 'dropdown', id: 'size', label: 'Framing', default: 'waist', choices: FRAMINGS }],
+				callback: async (a) => {
+					const cam = this.state.cameras.find((c) => c.id === a.options.camera)
+					return this.send({ command: 'track', camera: a.options.camera, action: cam && !cam.tracking ? 'start' : 'size', size: a.options.size })
+				},
+			},
+			track_stop_all: {
+				name: 'Auto tracking: stop every camera',
+				options: [],
+				callback: async () => this.send({ command: 'track', action: 'stop-all' }),
+			},
 		}
+	}
+	itemChoices() {
+		return this.state.checklists.flatMap((c) => (c.items || []).map((i) => ({ id: `${c.id}|${i.id}`, label: `${c.name}: ${i.text}` })))
+	}
+	cameraChoices() {
+		return this.state.cameras.map((c) => ({ id: c.id, label: c.name }))
 	}
 
 	// ------------------------------------------------------------- feedbacks
@@ -281,6 +349,8 @@ export default class BoothDashboardInstance extends InstanceBase {
 
 	feedbackDefinitions() {
 		const pages = this.pageChoices()
+		const cameraOpt = { type: 'dropdown', id: 'camera', label: 'Camera', default: this.state.cameras[0]?.id ?? '', choices: this.cameraChoices() }
+		const cam = (id) => this.state.cameras.find((c) => c.id === id)
 		const screenAny = {
 			type: 'dropdown',
 			id: 'screen',
@@ -293,6 +363,59 @@ export default class BoothDashboardInstance extends InstanceBase {
 		}
 		const screenOne = { type: 'dropdown', id: 'screen', label: 'Screen', default: this.state.devices[0]?.device ?? '', choices: this.screenChoices([]) }
 		return {
+			track_state: {
+				type: 'boolean',
+				name: 'Auto tracking: camera is tracking',
+				description: 'Lights while the camera is tracking, or only while it is following someone, or only while it has lost them.',
+				defaultStyle: { bgcolor: GREEN, color: WHITE },
+				options: [
+					cameraOpt,
+					{ type: 'dropdown', id: 'state', label: 'When', default: 'tracking', choices: [{ id: 'tracking', label: 'Tracking (at all)' }, { id: 'following', label: 'Following someone' }, { id: 'lost', label: 'Lost them / looking' }] },
+				],
+				callback: (fb) => {
+					const c = cam(fb.options.camera)
+					if (!c?.tracking) return false
+					if (fb.options.state === 'following') return c.phase === 'following'
+					if (fb.options.state === 'lost') return c.phase !== 'following'
+					return true
+				},
+			},
+			track_framing: {
+				type: 'boolean',
+				name: 'Auto tracking: camera is using a framing',
+				defaultStyle: { bgcolor: GREEN, color: WHITE },
+				options: [cameraOpt, { type: 'dropdown', id: 'size', label: 'Framing', default: 'waist', choices: FRAMINGS }],
+				callback: (fb) => {
+					const c = cam(fb.options.camera)
+					return !!c?.tracking && c.size === fb.options.size
+				},
+			},
+			checklist_complete: {
+				type: 'boolean',
+				name: 'Checklist is complete',
+				description: 'Lights once every item on the checklist is ticked.',
+				defaultStyle: { bgcolor: GREEN, color: WHITE },
+				options: [{ type: 'dropdown', id: 'id', label: 'Checklist', default: this.state.checklists[0]?.id ?? '', choices: this.state.checklists.map((c) => ({ id: c.id, label: `${c.name} (${c.page})` })) }],
+				callback: (fb) => {
+					const c = this.state.checklists.find((x) => x.id === fb.options.id)
+					return !!c && c.total > 0 && c.done === c.total
+				},
+			},
+			device_state: {
+				type: 'boolean',
+				name: 'Status Board: device is down / up',
+				description: 'From a Status Board widget’s network checks (ping or port).',
+				defaultStyle: { bgcolor: RED, color: WHITE },
+				options: [
+					{ type: 'dropdown', id: 'id', label: 'Device', default: this.state.checks[0]?.id ?? '', choices: [{ id: 'any', label: 'Any device' }, ...this.state.checks.map((c) => ({ id: c.id, label: `${c.name} (${c.target})` }))] },
+					{ type: 'dropdown', id: 'state', label: 'When', default: 'down', choices: [{ id: 'down', label: 'Not answering' }, { id: 'up', label: 'Answering' }] },
+				],
+				callback: (fb) => {
+					const list = fb.options.id === 'any' ? this.state.checks : this.state.checks.filter((c) => c.id === fb.options.id)
+					if (fb.options.state === 'up') return list.length > 0 && list.every((c) => c.ok === true)
+					return list.some((c) => c.ok === false)
+				},
+			},
 			screen_on_page: {
 				type: 'boolean',
 				name: 'Screen is on a page',
@@ -353,6 +476,24 @@ export default class BoothDashboardInstance extends InstanceBase {
 			screens_list: { name: 'Names of the connected screens' },
 			screens_locked: { name: 'Number of connected screens that are locked' },
 		}
+		defs.cameras_tracking = { name: 'Auto tracking: number of cameras tracking' }
+		defs.devices_down = { name: 'Status Board: number of devices not answering' }
+		for (const c of this.state.cameras) {
+			const s = this.camSlugs.get(c.id)
+			defs[`track_${s}_tracking`] = { name: `${c.name}: tracking (true / false)` }
+			defs[`track_${s}_status`] = { name: `${c.name}: tracking status` }
+			defs[`track_${s}_framing`] = { name: `${c.name}: framing (Close / Waist / Full / Thirds)` }
+		}
+		for (const c of this.state.checklists) {
+			const s = this.listSlugs.get(c.id)
+			defs[`checklist_${s}_done`] = { name: `${c.name}: items ticked` }
+			defs[`checklist_${s}_total`] = { name: `${c.name}: items in total` }
+			defs[`checklist_${s}_progress`] = { name: `${c.name}: progress, e.g. 3/7` }
+		}
+		for (const c of this.state.checks) {
+			const s = this.checkSlugs.get(c.id)
+			defs[`device_${s}`] = { name: `${c.name}: status (OK 12 ms / Down)` }
+		}
 		for (const d of this.state.devices) {
 			const s = this.slugs.get(d.device)
 			defs[`page_${s}`] = { name: `${d.name}: page it's showing` }
@@ -370,6 +511,23 @@ export default class BoothDashboardInstance extends InstanceBase {
 			screens_operate: live.filter((s) => s.mode === 'operate').length,
 			screens_list: [...new Set(live.map((s) => s.name))].join(', '),
 			screens_locked: new Set(live.filter((s) => s.locked).map((s) => s.device)).size,
+		}
+		values.cameras_tracking = this.state.cameras.filter((c) => c.tracking).length
+		values.devices_down = this.state.checks.filter((c) => c.ok === false).length
+		for (const c of this.state.cameras) {
+			const s = this.camSlugs.get(c.id)
+			values[`track_${s}_tracking`] = c.tracking ? 'true' : 'false'
+			values[`track_${s}_status`] = c.tracking ? c.text || 'Tracking' : 'Stopped'
+			values[`track_${s}_framing`] = c.tracking && c.size ? FRAMING_NAME[c.size] || '' : ''
+		}
+		for (const c of this.state.checklists) {
+			const s = this.listSlugs.get(c.id)
+			values[`checklist_${s}_done`] = c.done ?? 0
+			values[`checklist_${s}_total`] = c.total ?? 0
+			values[`checklist_${s}_progress`] = `${c.done ?? 0}/${c.total ?? 0}`
+		}
+		for (const c of this.state.checks) {
+			values[`device_${this.checkSlugs.get(c.id)}`] = c.ok == null ? '—' : c.ok ? `OK${c.ms != null ? ` ${c.ms} ms` : ''}` : 'Down'
 		}
 		for (const d of this.state.devices) {
 			const s = this.slugs.get(d.device)
@@ -449,7 +607,70 @@ export default class BoothDashboardInstance extends InstanceBase {
 				feedbacks: [{ feedbackId: 'screen_connected', options: { screen: d.device }, style: { bgcolor: GREEN, color: WHITE } }],
 			}
 		}
+		// ---- auto tracking: per camera a Track toggle and its framing buttons
+		const trackIds = []
+		for (const c of this.state.cameras) {
+			const s = this.camSlugs.get(c.id)
+			const id = `track_${s}`
+			trackIds.push(id)
+			presets[id] = {
+				type: 'simple',
+				name: `${c.name}: Track / Stop (green while following, amber when it has lost them)`,
+				style: { text: `TRACK\n${c.name}`, size: 'auto', color: WHITE, bgcolor: DARK },
+				steps: [{ down: [{ actionId: 'track', options: { camera: c.id, action: 'toggle', size: '' } }], up: [] }],
+				feedbacks: [
+					{ feedbackId: 'track_state', options: { camera: c.id, state: 'following' }, style: { bgcolor: GREEN, color: WHITE } },
+					{ feedbackId: 'track_state', options: { camera: c.id, state: 'lost' }, style: { bgcolor: AMBER, color: BLACK } },
+				],
+			}
+			for (const f of FRAMINGS) {
+				const fid = `track_${s}_${f.id}`
+				trackIds.push(fid)
+				presets[fid] = {
+					type: 'simple',
+					name: `${c.name}: ${f.label}`,
+					style: { text: f.short, size: 'auto', color: WHITE, bgcolor: DARK },
+					steps: [{ down: [{ actionId: 'track_framing', options: { camera: c.id, size: f.id } }], up: [] }],
+					feedbacks: [{ feedbackId: 'track_framing', options: { camera: c.id, size: f.id }, style: { bgcolor: GREEN, color: WHITE } }],
+				}
+			}
+		}
+		if (this.state.cameras.length) trackIds.push(tool('track_stop_all', 'Stop auto tracking on every camera', 'STOP ALL\nTRACKING', 'track_stop_all'))
+		// ---- checklists: reset, showing progress, green when complete
+		const listIds = []
+		for (const c of this.state.checklists) {
+			const s = this.listSlugs.get(c.id)
+			const id = `checklist_${s}`
+			listIds.push(id)
+			presets[id] = {
+				type: 'simple',
+				name: `${c.name}: shows progress, green when complete; press to reset`,
+				style: { text: `${c.name}\n$(${this.label}:checklist_${s}_progress)`, size: 'auto', color: WHITE, bgcolor: DARK },
+				steps: [{ down: [{ actionId: 'reset_checklist', options: { id: c.id } }], up: [] }],
+				feedbacks: [{ feedbackId: 'checklist_complete', options: { id: c.id }, style: { bgcolor: GREEN, color: WHITE } }],
+			}
+		}
+		// ---- Status Board devices: green while answering, red when not
+		const checkIds = []
+		for (const c of this.state.checks) {
+			const s = this.checkSlugs.get(c.id)
+			const id = `device_${s}`
+			checkIds.push(id)
+			presets[id] = {
+				type: 'simple',
+				name: `${c.name}: green while answering, red when not`,
+				style: { text: `${c.name}\n$(${this.label}:device_${s})`, size: 'auto', color: WHITE, bgcolor: DARK },
+				steps: [{ down: [], up: [] }],
+				feedbacks: [
+					{ feedbackId: 'device_state', options: { id: c.id, state: 'up' }, style: { bgcolor: GREEN, color: WHITE } },
+					{ feedbackId: 'device_state', options: { id: c.id, state: 'down' }, style: { bgcolor: RED, color: WHITE } },
+				],
+			}
+		}
 		const structure = [
+			{ id: 'tracking', name: 'Auto tracking', description: 'Per camera: Track / Stop (green while following, amber when it has lost them) and its framing buttons (lit while in use).', definitions: trackIds },
+			{ id: 'checklists', name: 'Checklists', description: 'Shows how many items are ticked; green when complete. Press to reset.', definitions: listIds },
+			{ id: 'devices', name: 'Status Board devices', description: 'Green while a device answers its network check, red when it doesn’t.', definitions: checkIds },
 			{ id: 'pages', name: 'Pages', description: 'Switch every screen to a page; lights while any screen shows it.', definitions: pageIds },
 			{ id: 'screens', name: 'Screens', description: 'One button per screen: shows the page it’s on, green while connected, press to identify it.', definitions: screenIds },
 			{ id: 'tools', name: 'Navigation & tools', definitions: navIds },

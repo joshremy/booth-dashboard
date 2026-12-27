@@ -1205,6 +1205,12 @@ class Cam {
     };
   }
   pushStatus(now_ = false) {
+    // tell Companion (via the server) when tracking starts, stops, reframes or loses someone
+    if (this.tracker.onChange) {
+      const s = this.session;
+      const sig = s ? `${s.phase}|${s.asked || (s.target && !s.custom ? s.size : '')}` : 'idle';
+      if (sig !== this.remoteSig) { this.remoteSig = sig; this.tracker.onChange(this); }
+    }
     if (!this.watchers.size) return;
     const t = now();
     const send = () => {
