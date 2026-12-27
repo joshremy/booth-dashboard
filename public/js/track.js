@@ -5,7 +5,7 @@
 import { toast } from './state.js';
 import { onTrack, setTrackWatch, trackSend, cycleOverlay, refreshOverlay, overlayOf, OVERLAYS } from './ndi.js';
 
-const SHORT = { shoulders: 'Close', waist: 'Waist', full: 'Full', wide: 'Wide' };
+const SHORT = { shoulders: 'Close', waist: 'Waist', full: 'Full', wide: 'Thirds' };
 const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
