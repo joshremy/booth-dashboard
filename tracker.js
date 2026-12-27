@@ -622,6 +622,8 @@ class Cam {
     };
     this.message = '';
     this.link.start();
+    clearInterval(this.rampTimer);
+    this.rampTimer = setInterval(() => this.rampTick(), 40);
     this.ensureSource();
     this.pushStatus(true);
     console.log(`[track] ${this.cfg.host}: started${asked ? ' (' + asked + ')' : ''}`);
@@ -639,6 +641,7 @@ class Cam {
     const s = this.session;
     if (!s) return;
     this.session = null;
+    clearInterval(this.rampTimer);
     if (this.link) {
       if (s.sentPan !== 0 || s.sentTilt !== 0) this.link.driveRaw(0, 0);
       if (s.sentZoom !== 0) this.link.zoom(0);
@@ -882,21 +885,28 @@ class Cam {
 
     const box = person.core;
     const urgency = Cam.edgeUrgency(box, eye.x, ex > 0);
+    s.urgent = urgency > 0.3 || s.locking;
 
-    if (Math.abs(ex) > size.deadX || walkingX || urgency > 0) s.panning = true;
+    // A small re-centre (not walking, not near the edge) only starts once they've been off the mark for a moment,
+    // so a lean or a gesture doesn't set the camera off.
+    if (Math.abs(ex) > size.deadX && !walkingX && urgency === 0) { if (s.offSince == null) s.offSince = t; } else s.offSince = null;
+    if ((Math.abs(ex) > size.deadX && s.offSince != null && t - s.offSince > 0.35) || walkingX || urgency > 0) s.panning = true;
     else if (Math.abs(ex) < size.deadX * 0.5 && !walkingX) s.panning = false;
     if (s.tilt && (Math.abs(ey) > size.deadY || walkingY)) s.tilting = true;
     else if (!s.tilt || (Math.abs(ey) < size.deadY * 0.5 && !walkingY)) s.tilting = false;
 
     // camera speed in frames a second: their own speed plus a gentle pull toward the mark
-    const rate = (e, move, on, prev) => {
-      const kp = Math.min(2.5, Math.min(1.6, 1.2 * k) * (1 + 1.5 * urgency));
+    // Small re-centring moves (not walking, not near the edge) are gentle: a softer pull, eased in and out slowly,
+    // like an operator drifting the shot over rather than nudging it.
+    const rate = (e, move, on, prev, walk) => {
+      const gentle = !walk && urgency < 0.2;
+      const kp = Math.min(2.5, Math.min(1.6, 1.2 * k) * (1 + 1.5 * urgency)) * (gentle ? 0.6 : 1);
       const want = on ? move + kp * e : 0;
-      return Cam.easeRate(prev, want, dtFrame, urgency > 0.3, k);
+      return Cam.easeRate(prev, want, dtFrame, urgency > 0.3, k, gentle);
     };
     const camNowX = s.sentPan / 100 * s.gainPan / fovX, camNowY = s.sentTilt / 100 * s.gainTilt / fovY;
-    const rx = rate(ex, walkVX, s.panning, camNowX);
-    const ry = rate(ey, walkVY, s.tilting, camNowY);
+    const rx = rate(ex, walkVX, s.panning, camNowX, walkingX);
+    const ry = rate(ey, walkVY, s.tilting, camNowY, walkingY);
     const units = (r, fov, g, correcting) => Cam.cameraSpeed(r * fov * 100 / Math.max(0.05, g), correcting);
     const pan = units(rx, fovX, s.gainPan, s.panning);
     const tilt = units(ry, fovY, s.gainTilt, s.tilting);
@@ -1011,10 +1021,11 @@ class Cam {
     const faded = w - dir * dt / fall;
     return dir > 0 ? Math.max(0, faded) : Math.min(0, faded);
   }
-  static easeRate(prev, want, dt, urgent, k) {
+  static easeRate(prev, want, dt, urgent, k, gentle = false) {
     const slowing = Math.abs(want) < Math.abs(prev) || want * prev < 0;
-    const limit = (slowing || urgent ? 3 : 1.5) * Math.max(1, k) * dt;
-    const step = Math.min(limit, Math.max(Math.abs(want - prev) * (slowing ? 0.5 : 0.35), 0.005));
+    const accel = urgent ? 3 : gentle ? (slowing ? 0.9 : 0.45) : slowing ? 3 : 1.5; // frames a second, each second
+    const limit = accel * Math.max(1, k) * dt;
+    const step = Math.min(limit, Math.max(Math.abs(want - prev) * (slowing ? (gentle ? 0.3 : 0.5) : gentle ? 0.2 : 0.35), 0.003));
     return prev + clamp(want - prev, -step, step);
   }
   /// Hundredths of a degree a second (20 is the slowest). Settled, under 15 is no move; correcting, anything is at least the slowest.
@@ -1038,15 +1049,38 @@ class Cam {
     return { pan: pan / span, tilt: tilt / span };
   }
 
-  hold(s) { s.panning = false; s.tilting = false; s.zooming = false; this.send(s, 0, 0, 0); }
-  send(s, pan, tilt, zoom) {
+  hold(s) { s.panning = false; s.tilting = false; s.zooming = false; this.send(s, 0, 0, 0, true); }
+  drive(s, pan, tilt) {
+    if (pan === s.sentPan && tilt === s.sentTilt) return;
+    s.sentPan = pan; s.sentTilt = tilt;
+    s.sentLog.push({ at: now(), pan, tilt });
+    if (s.sentLog.length > 80) s.sentLog.splice(0, s.sentLog.length - 80);
+    this.link.driveRaw(pan, tilt);
+  }
+  rampTick() {
+    const s = this.session;
+    if (!s || !this.link || s.wantPan == null) return;
+    const t = now();
+    const dt = clamp(t - (s.rampAt ?? t - 0.04), 0, 0.2);
+    s.rampAt = t;
+    // speed change allowed, in hundredths of a degree a second, each second (×fov/40 so it's the same in the picture)
+    const k = s.fov / 40;
+    const accel = (s.urgent ? 9000 : 3500) * k;
+    const step = (cur, want) => {
+      const lim = accel * dt;
+      if (Math.abs(want - cur) <= lim) return want;
+      const next = cur + Math.sign(want - cur) * lim;
+      return Math.abs(next) < 20 && want === 0 ? 0 : Math.round(next / 10) * 10; // below the slowest speed: stopped
+    };
+    this.drive(s, step(s.sentPan, s.wantPan), step(s.sentTilt, s.wantTilt));
+  }
+  /// Pan and tilt speeds are not sent straight to the camera: they ramp toward the wanted speed 25 times a
+  /// second (rampTick), so every speed-up and slow-down is a smooth curve instead of a step each time a new
+  /// picture is looked at. `now_` sends at once (stopping when the picture is lost, or ending tracking).
+  send(s, pan, tilt, zoom, now_ = false) {
     if (!this.link) return;
-    if (pan !== s.sentPan || tilt !== s.sentTilt) {
-      s.sentPan = pan; s.sentTilt = tilt;
-      s.sentLog.push({ at: now(), pan, tilt });
-      if (s.sentLog.length > 40) s.sentLog.splice(0, s.sentLog.length - 40);
-      this.link.driveRaw(pan, tilt);
-    }
+    s.wantPan = pan; s.wantTilt = tilt;
+    if (now_) this.drive(s, pan, tilt); else this.rampTick();
     if (zoom !== s.sentZoom) {
       if (zoom === 0) s.zoomReadAt = now() + 0.4; // read where the zoom ended up once it has stopped
       s.sentZoom = zoom;
