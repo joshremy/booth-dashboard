@@ -157,12 +157,11 @@ function update(el) {
   drawBoxes(el);
 }
 
-/** A camera's name for the picture: its NDI stream name ("CR-N500 (Center)" → "Center"), else its address. */
+/** A camera's name for the picture: its full NDI source name, else its address. */
 function cameraName(s, cam) {
   const p = s?.picture;
-  if (p?.kind === 'ndi' && p.name) { const m = /\(([^)]+)\)\s*$/.exec(p.name); return (m ? m[1] : p.name).trim(); }
-  if (cam.ndi) { const m = /\(([^)]+)\)\s*$/.exec(cam.ndi); return (m ? m[1] : cam.ndi).trim(); }
-  return cam.host || '';
+  if (p?.kind === 'ndi' && p.name) return p.name;
+  return cam.ndi || cam.host || '';
 }
 
 /** Outlines everyone tracking can see; the person being followed in the accent colour. */
