@@ -93,14 +93,14 @@ export function paintTrack(el, face, e, st) {
   const label = e.label && t.showLabel !== false ? esc(e.label) : '';
   face.innerHTML = `<div class="trk${video ? '' : ' trk-novideo'}" style="font-size:${num(st.fontSize, 14)}px;--trk-accent:${accent}">
     ${video
-      ? `<div class="trk-video"><img class="trk-img ndi-img" alt=""><canvas class="ndi-ov"></canvas><canvas class="ndi-hist"></canvas><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div>${t.showLabel !== false ? '<div class="trk-label" style="display:none"></div>' : ''}</div>`
+      ? `<div class="trk-video"><img class="trk-img ndi-img" alt=""><canvas class="ndi-ov"></canvas><canvas class="ndi-hist"></canvas><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div><div class="trk-corner">${t.showLabel !== false ? '<div class="trk-label" style="display:none"></div>' : ''}<div class="trk-status"></div></div></div>`
       : label ? `<div class="trk-title">${label}</div>` : ''}
     <div class="trk-bar">
       <button class="trk-go" type="button"><span class="material-icons">center_focus_weak</span><span class="trk-go-t trk-t">Track</span></button>
       ${video && t.showOverlay !== false ? `<button class="trk-ovb${overlayOf(el) !== OVERLAYS[0] ? ' on' : ''}${overlayOf(el).thirds && overlayOf(el).hist ? ' both' : ''}" type="button" title="Overlay: ${overlayOf(el).label}">${overlayIcon(overlayOf(el))}</button>` : ''}
       ${sizes && shown.length ? `<div class="trk-sizes">${shown.map((k) => `<button type="button" data-size="${k}" title="${SHORT[k]}">${SHOT_ICON[k]}<span class="trk-t">${SHORT[k]}</span></button>`).join('')}</div>` : ''}
     </div>
-    <div class="trk-status"></div>
+    ${video ? '' : '<div class="trk-status"></div>'}
   </div>`;
   el._trackId = idOf(camOf(w));
   const img = face.querySelector('.trk-img');
@@ -137,6 +137,7 @@ function update(el) {
   }
   const st = el.querySelector('.trk-status');
   st.textContent = text;
+  st.style.display = text ? '' : 'none';
   st.classList.toggle('warn', warn);
   st.classList.toggle('ok', tracking && !warn);
 
