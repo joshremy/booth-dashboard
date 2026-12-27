@@ -69,7 +69,7 @@ export function paintTrack(el, face, e, st) {
   const w = el._w, t = w.track || {};
   const video = w.type === 'track';
   const accent = st.fill || '#22c55e';
-  const sizes = t.showSizes !== false;
+  const sizes = true; // which ones: the framing checkboxes (none ticked: no framing buttons)
   const shown = Object.keys(SHORT).filter((k) => !t.btn || t.btn[k] !== false); // framing buttons this widget shows
   const label = e.label && t.showLabel !== false ? esc(e.label) : '';
   face.innerHTML = `<div class="trk${video ? '' : ' trk-novideo'}" style="font-size:${num(st.fontSize, 14)}px;--trk-accent:${accent}">

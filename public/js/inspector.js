@@ -775,7 +775,7 @@ function widgetInspector(w) {
       t === 'status' ? statusSection(w) : null,
       t === 'checklist' ? checklistSection(w) : null,
       t === 'web' ? webSection(w) : null,
-      t === 'track' || t === 'trackbtns' ? trackSection(w) : null,
+      ...(t === 'track' || t === 'trackbtns' ? trackSection(w) : []),
     ],
     feedback: [t === 'button' || t === 'fader' || t === 'dial' || t === 'ndi' ? companionSection(w) : null, rulesSection(w)],
     layout: [layoutSection(w)],
@@ -1441,64 +1441,88 @@ function trackSection(w) {
   const t = w.track;
   const proto = t.proto || 'canon';
   const video = t.video || 'auto';
+  const isVideo = w.type === 'track';
   const portDef = { canon: '80', 'visca-udp': '52381', 'visca-tcp': '5678' }[proto];
-  const host = text(w, 'track.host', { placeholder: 'e.g. 192.168.1.50', varBtn: false });
+
+  // ---- live status, at the top of Camera: is everything working?
   const state = h('div', { class: 'ndi-status' });
   const upd = () => {
     const cur = findWidget(w.id) || w;
     const s = trackStatusOf(cur);
     const c = cur.track || {};
-    let msg, bad = false;
-    if (!c.host) { msg = 'Type the camera’s IP address.'; bad = true; }
-    else if (!s) msg = 'Connecting…';
-    else if (s.helper === false) { msg = 'The tracking helper isn’t built on the dashboard computer. Rebuild the app (zsh mac/build.sh), then restart the server.'; bad = true; }
-    else if (s.video?.status !== 'live') { msg = s.video?.detail || 'Waiting for the camera’s picture…'; bad = true; }
-    else if (s.tracking) { msg = (s.camera?.ok === false ? '' : '✓ ') + (s.text || 'Tracking') + (s.delay ? ` — picture delay ${s.delay.toFixed(2)} s` : ''); bad = s.camera?.ok === false; }
-    else msg = `✓ Picture is coming in${s.picture?.kind === 'ndi' ? ` over NDI${s.picture.found ? ` (found ${s.picture.name} automatically)` : ''}` : s.picture?.kind === 'canon' ? ' from the Canon’s own preview' : ''}${s.people?.length ? ` — ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'} in view` : ''}.${s.delay ? ` Picture delay ${s.delay.toFixed(2)} s (measured while tracking).` : ''}`;
-    state.textContent = msg;
+    const lines = [];
+    let bad = false;
+    if (!c.host) { lines.push('Type the camera’s IP address below.'); bad = true; }
+    else if (!s) lines.push('Connecting…');
+    else if (s.helper === false) { lines.push('The tracking helper isn’t built on the dashboard computer. Rebuild the app (zsh mac/build.sh), then restart the server.'); bad = true; }
+    else if (s.video?.status !== 'live') { lines.push(s.video?.detail || 'Waiting for the camera’s picture…'); bad = true; }
+    else {
+      if (s.tracking) { lines.push((s.camera?.ok === false ? '' : '✓ ') + (s.text || 'Tracking')); bad = s.camera?.ok === false; }
+      else lines.push(`✓ Ready${s.people?.length ? ` — ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'} in view` : ''}`);
+      lines.push('Picture: ' + (s.picture?.kind === 'ndi' ? `NDI — ${s.picture.name}${s.picture.found ? ' (found automatically)' : ''}` : s.picture?.kind === 'canon' ? 'the Canon’s own preview' : '—')
+        + (s.delay ? ` · ${s.delay.toFixed(2)} s behind` : ''));
+    }
+    state.replaceChildren(...lines.flatMap((l, i) => (i ? [h('br'), l] : [l])));
     state.className = 'ndi-status' + (bad ? ' bad' : '');
   };
   liveUpdaters.push(upd);
   setTimeout(upd, 400);
   upd();
-  const videoOpts = [['auto', proto === 'canon' ? 'Automatic — the camera’s NDI picture, otherwise the Canon’s own preview' : 'Automatic — the camera’s NDI picture'], ['ndi', 'NDI']];
-  if (proto === 'canon') videoOpts.push(['canon', 'The Canon’s own preview (no NDI needed)']);
-  const body = [
+
+  // ---- Camera: which camera, and the picture to follow people in
+  const videoOpts = [['auto', proto === 'canon' ? 'Automatic (recommended)' : 'Automatic — its NDI picture'], ['ndi', 'An NDI source I pick']];
+  if (proto === 'canon') videoOpts.push(['canon', 'The Canon’s own preview']);
+  const camera = section('Camera', true,
+    h('div', { class: 'hint' }, isVideo
+      ? 'In Operate mode, tap a person on the picture to follow them, or press Track to follow whoever is nearest the middle. A framing button reframes the shot. Tracking keeps going until Stop (or the same camera’s NDI joystick moves it).'
+      : 'In Operate mode, Track follows whoever is nearest the middle of the shot, and a framing button reframes it. Tracking keeps going until Stop (or the same camera’s NDI joystick moves it).'),
     state,
-    field('Camera control', select(w, 'track.proto', [
-      ['canon', 'Canon (HTTP) — CR-N series and other Canon PTZs'],
-      ['visca-udp', 'VISCA over IP (UDP) — Sony, BirdDog, Panasonic, newer PTZOptics'],
-      ['visca-tcp', 'VISCA over TCP — PTZOptics and most budget cameras'],
+    field('Camera type', select(w, 'track.proto', [
+      ['canon', 'Canon PTZ'],
+      ['visca-udp', 'VISCA over IP (UDP)'],
+      ['visca-tcp', 'VISCA over TCP'],
     ], { rerender: true })),
+    h('div', { class: 'hint' }, 'Canon: CR-N series and other Canon PTZs (no login needed). VISCA over IP (UDP): Sony, BirdDog, Panasonic, newer PTZOptics. VISCA over TCP: PTZOptics and most budget cameras.'),
     h('div', { class: 'grid2' },
-      h('label', { class: 'field' }, h('span', {}, 'Camera address'), host),
+      h('label', { class: 'field' }, h('span', {}, 'IP address'), text(w, 'track.host', { placeholder: 'e.g. 192.168.1.50', varBtn: false })),
       h('label', { class: 'field' }, h('span', {}, 'Port'), number(w, 'track.port', { min: 1, max: 65535, placeholder: portDef }))),
-    field('Picture to track from', select(w, 'track.video', videoOpts, { rerender: true })),
-  ];
-  if (video !== 'canon') {
-    body.push(field('NDI picture of this camera', ndiSourceSelect(w, 'track.ndi')));
-    body.push(h('div', { class: 'hint' }, 'Leave it unpicked to use the NDI source at the camera’s address automatically (usually quicker than the Canon’s own preview).'));
-  }
-  body.push(
     h('div', { class: 'hint' }, proto === 'canon'
-      ? 'Canon cameras need no login for this. The camera lets one controller move it at a time: if Companion or the camera’s web page has control, tracking waits for it.'
-      : 'Turn on the camera’s VISCA over IP setting if it has one. VISCA cameras don’t send a picture this way, so pick their NDI picture.'),
-    field('Shot when tracking starts', select(w, 'track.shot', [['auto', 'Keep the current framing'], ['shoulders', 'Close (shoulders up)'], ['waist', 'Waist up'], ['full', 'Full length'], ['wide', 'Thirds (Full size, head on the upper third)']])),
-    slider(w, 'track.speed', 'Follow speed', 0.5, 2, 0.1, 1, '×'),
-    check(w, 'track.tilt', 'Tilt to follow them up and down', { defTrue: true }),
-    check(w, 'track.zoom', 'Zoom gently to keep them the same size', { defTrue: true }),
-    check(w, 'track.showSizes', 'Show framing buttons', { defTrue: true, rerender: true }),
-    t.showSizes !== false ? h('div', { class: 'grid2' },
+      ? 'Leave Port empty for the usual one. A Canon lets one controller move it at a time: if Companion or the camera’s web page has control, tracking waits for it.'
+      : 'Leave Port empty for the usual one. Turn on the camera’s VISCA over IP setting if it has one.'),
+    field('Picture to follow people in', select(w, 'track.video', videoOpts, { rerender: true })),
+    h('div', { class: 'hint' }, proto === 'canon'
+      ? 'Automatic uses the camera’s NDI picture, found by its IP address (usually the quickest), and the Canon’s own preview if there’s no NDI.'
+      : 'VISCA cameras don’t send a picture over VISCA, so tracking uses their NDI picture, found by the camera’s IP address unless you pick one.'),
+    video === 'ndi' ? field('NDI source', ndiSourceSelect(w, 'track.ndi')) : null,
+  );
+
+  // ---- Framing: the buttons on the widget, and the shot it starts with
+  const framing = section('Framing', true,
+    field('Framing buttons', h('div', { class: 'grid2' },
       check(w, 'track.btn.shoulders', 'Close', { defTrue: true }),
       check(w, 'track.btn.waist', 'Waist', { defTrue: true }),
       check(w, 'track.btn.full', 'Full', { defTrue: true }),
-      check(w, 'track.btn.wide', 'Thirds', { defTrue: true })) : null,
-    w.type === 'track' ? check(w, 'track.showOverlay', 'Show the overlay button (rule of thirds / histogram)', { defTrue: true, rerender: true }) : null,
-    check(w, 'track.showLabel', w.type === 'track' ? 'Show the name on the picture' : 'Show the name above the buttons', { defTrue: true, rerender: true }),
-    h('div', { class: 'hint' }, (w.type === 'track' ? 'In Operate mode, tap a person on the picture to follow them, or press Track to follow whoever is nearest the middle. ' : 'Track follows whoever is nearest the middle of the shot. ')
-      + 'Close, Waist, Full and Thirds reframe the shot (Thirds is the Full size framed lower, with the head on the upper third line). The grid button cycles the overlay: rule of thirds, histogram, both, off. Tracking keeps going until Stop is pressed (or the same camera’s NDI joystick moves it). People are found on the dashboard computer with Apple’s Vision framework; nothing is stored.'),
+      check(w, 'track.btn.wide', 'Thirds', { defTrue: true }))),
+    h('div', { class: 'hint' }, 'Close: shoulders up. Waist: waist up. Full: full length. Thirds: the Full size framed lower, with the head on the upper third line. Untick any you don’t want on the widget.'),
+    field('Start with', select(w, 'track.shot', [['auto', 'Keep the current framing'], ['shoulders', 'Close'], ['waist', 'Waist'], ['full', 'Full'], ['wide', 'Thirds']])),
+    h('div', { class: 'hint' }, 'The shot used when Track is pressed or a person is tapped. Keep the current framing holds whatever size the camera is set to.'),
   );
-  return section('Auto tracking', true, ...body);
+
+  // ---- Movement: how the camera follows
+  const movement = section('Movement', false,
+    slider(w, 'track.speed', 'Follow speed', 0.5, 2, 0.1, 1, '×'),
+    h('div', { class: 'hint' }, 'Higher keeps up with someone walking quickly; lower is calmer. 1× suits most people walking a stage.'),
+    check(w, 'track.tilt', 'Tilt to follow them up and down', { defTrue: true }),
+    check(w, 'track.zoom', 'Zoom to keep them the same size', { defTrue: true }),
+  );
+
+  // ---- On the widget: what it shows
+  const display = section('On the widget', false,
+    isVideo ? check(w, 'track.showOverlay', 'Overlay button (rule of thirds / histogram)', { defTrue: true, rerender: true }) : null,
+    check(w, 'track.showLabel', isVideo ? 'Show the name on the picture' : 'Show the name above the buttons', { defTrue: true, rerender: true }),
+    h('div', { class: 'hint' }, 'The name is the widget’s label (Appearance tab). People are found on the dashboard computer with Apple’s Vision framework; nothing is stored.'),
+  );
+  return [camera, framing, movement, display];
 }
 
 // ---------------------------------------------------------------- NDI video
