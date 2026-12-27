@@ -418,8 +418,8 @@ Both can control the same camera at once (for example the picture on one iPad an
 **Setting it up** (Properties → Function → Auto tracking):
 1. **Camera control:** **Canon (HTTP)** for Canon PTZs such as the CR-N series (no login needed), or **VISCA over IP** (UDP 52381: Sony, BirdDog, Panasonic, newer PTZOptics) or **VISCA over TCP** (5678: PTZOptics and most budget cameras).
 2. **Camera address** (and port, if it isn't the usual one).
-3. **Picture to track from:** the camera's NDI picture, or for a Canon, its own preview picture (no NDI needed). VISCA cameras need their NDI picture.
-4. Optional: the **shot to start with** (keep the current framing, Close, Waist or Full), **follow speed** (0.5 to 2), whether it **tilts**, and whether it **zooms** gently to keep the person the same size.
+3. **Picture to track from:** **Automatic** (the default) uses the camera's NDI picture, found by its IP address, so there's nothing to pick; it's usually quicker than a Canon's own preview, which is the fallback when there's no NDI. You can also pick an NDI source by hand. VISCA cameras need their NDI picture.
+4. Optional: which **framing buttons** to show (any of Close, Waist, Full and Thirds, e.g. just Full and Thirds), the **shot to start with** (keep the current framing, Close, Waist or Full), **follow speed** (0.5 to 2), whether it **tilts**, and whether it **zooms** gently to keep the person the same size.
 
 **Shot sizes:** **Close** (shoulders up), **Waist** (waist up), **Full** (full length) and **Thirds** (the Full size framed lower: head on the upper rule-of-thirds line, bottom of the frame around the ankles).
 

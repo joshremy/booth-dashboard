@@ -1454,14 +1454,14 @@ function trackSection(w) {
     else if (s.helper === false) { msg = 'The tracking helper isn’t built on the dashboard computer. Rebuild the app (zsh mac/build.sh), then restart the server.'; bad = true; }
     else if (s.video?.status !== 'live') { msg = s.video?.detail || 'Waiting for the camera’s picture…'; bad = true; }
     else if (s.tracking) { msg = (s.camera?.ok === false ? '' : '✓ ') + (s.text || 'Tracking') + (s.delay ? ` — picture delay ${s.delay.toFixed(2)} s` : ''); bad = s.camera?.ok === false; }
-    else msg = `✓ Picture is coming in${s.people?.length ? ` — ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'} in view` : ''}.${s.delay ? ` Picture delay ${s.delay.toFixed(2)} s (measured while tracking).` : ''}`;
+    else msg = `✓ Picture is coming in${s.picture?.kind === 'ndi' ? ` over NDI${s.picture.found ? ` (found ${s.picture.name} automatically)` : ''}` : s.picture?.kind === 'canon' ? ' from the Canon’s own preview' : ''}${s.people?.length ? ` — ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'} in view` : ''}.${s.delay ? ` Picture delay ${s.delay.toFixed(2)} s (measured while tracking).` : ''}`;
     state.textContent = msg;
     state.className = 'ndi-status' + (bad ? ' bad' : '');
   };
   liveUpdaters.push(upd);
   setTimeout(upd, 400);
   upd();
-  const videoOpts = [['auto', proto === 'canon' ? 'Automatic — NDI if picked below, otherwise the Canon’s own preview' : 'Automatic — the NDI picture picked below'], ['ndi', 'NDI']];
+  const videoOpts = [['auto', proto === 'canon' ? 'Automatic — the camera’s NDI picture, otherwise the Canon’s own preview' : 'Automatic — the camera’s NDI picture'], ['ndi', 'NDI']];
   if (proto === 'canon') videoOpts.push(['canon', 'The Canon’s own preview (no NDI needed)']);
   const body = [
     state,
@@ -1475,7 +1475,10 @@ function trackSection(w) {
       h('label', { class: 'field' }, h('span', {}, 'Port'), number(w, 'track.port', { min: 1, max: 65535, placeholder: portDef }))),
     field('Picture to track from', select(w, 'track.video', videoOpts, { rerender: true })),
   ];
-  if (video !== 'canon') body.push(field('NDI picture of this camera', ndiSourceSelect(w, 'track.ndi')));
+  if (video !== 'canon') {
+    body.push(field('NDI picture of this camera', ndiSourceSelect(w, 'track.ndi')));
+    body.push(h('div', { class: 'hint' }, 'Leave it unpicked to use the NDI source at the camera’s address automatically (usually quicker than the Canon’s own preview).'));
+  }
   body.push(
     h('div', { class: 'hint' }, proto === 'canon'
       ? 'Canon cameras need no login for this. The camera lets one controller move it at a time: if Companion or the camera’s web page has control, tracking waits for it.'
@@ -1484,7 +1487,12 @@ function trackSection(w) {
     slider(w, 'track.speed', 'Follow speed', 0.5, 2, 0.1, 1, '×'),
     check(w, 'track.tilt', 'Tilt to follow them up and down', { defTrue: true }),
     check(w, 'track.zoom', 'Zoom gently to keep them the same size', { defTrue: true }),
-    check(w, 'track.showSizes', 'Show the Close / Waist / Full / Thirds buttons', { defTrue: true, rerender: true }),
+    check(w, 'track.showSizes', 'Show framing buttons', { defTrue: true, rerender: true }),
+    t.showSizes !== false ? h('div', { class: 'grid2' },
+      check(w, 'track.btn.shoulders', 'Close', { defTrue: true }),
+      check(w, 'track.btn.waist', 'Waist', { defTrue: true }),
+      check(w, 'track.btn.full', 'Full', { defTrue: true }),
+      check(w, 'track.btn.wide', 'Thirds', { defTrue: true })) : null,
     w.type === 'track' ? check(w, 'track.showOverlay', 'Show the overlay button (rule of thirds / histogram)', { defTrue: true, rerender: true }) : null,
     check(w, 'track.showLabel', w.type === 'track' ? 'Show the name on the picture' : 'Show the name above the buttons', { defTrue: true, rerender: true }),
     h('div', { class: 'hint' }, (w.type === 'track' ? 'In Operate mode, tap a person on the picture to follow them, or press Track to follow whoever is nearest the middle. ' : 'Track follows whoever is nearest the middle of the shot. ')

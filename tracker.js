@@ -525,9 +525,18 @@ class Cam {
     return v.kind + '|' + (v.kind === 'ndi' ? v.source : c.host + ':' + c.port);
   }
   videoOf(c = this.cfg) {
-    if (c.video === 'ndi' || (c.video === 'auto' && c.ndi)) return c.ndi ? { kind: 'ndi', source: c.ndi } : { kind: 'none' };
+    // Automatic (and NDI with no source picked): the camera's own NDI source, found by its IP address.
+    // NDI is usually quicker than a Canon's preview; that preview is the fallback.
+    const found = !c.ndi && (c.video === 'auto' || c.video === 'ndi') ? this.ndiByAddress(c.host) : null;
+    if (c.video === 'ndi' || (c.video === 'auto' && (c.ndi || found))) return c.ndi || found ? { kind: 'ndi', source: c.ndi || found, found: !c.ndi } : { kind: 'none' };
     if ((c.video === 'canon' || c.video === 'auto') && c.host && c.proto === 'canon') return { kind: 'canon' };
     return { kind: 'none' };
+  }
+  /** The NDI source whose address is this camera's IP, if the dashboard computer can see one. */
+  ndiByAddress(host) {
+    if (!host) return null;
+    const hit = (this.tracker.ndi.sources || []).find((x) => String(x.url || '').replace(/^[a-z]+:\/\//i, '').split(/[:/]/)[0] === host);
+    return hit ? hit.name : null;
   }
   wantSource() { return !!this.session || this.frameWatchers.size > 0; }
   ensureSource() {
@@ -538,6 +547,7 @@ class Cam {
     this.sourceIdle = 0;
     if (this.source) return;
     const v = this.videoOf();
+    this.sourceKey = this.videoKey(this.cfg);
     const onFrame = (jpeg) => this.onFrame(jpeg);
     if (v.kind === 'ndi') {
       const untap = this.tracker.ndi.tap({ source: v.source, width: 960, fps: 15, quality: 0.7, bandwidth: 'highest' }, onFrame,
@@ -1095,6 +1105,11 @@ class Cam {
       if (!s.target && t - s.started > 4 && !this.message) { this.message = this.frameAt && t - this.frameAt < 2 ? 'No one is in the picture.' : 'The picture isn’t coming in.'; this.pushStatus(); }
       if (t - (this.statusAt || 0) > 1) this.pushStatus(); // camera control state changes
     }
+    // Automatic picture: move to the camera's NDI source once it appears (NDI sources are found over a few seconds)
+    if (this.source && this.cfg.video === 'auto' && !this.cfg.ndi && t - (this.videoCheckAt || 0) > 3) {
+      this.videoCheckAt = t;
+      if (this.sourceKey && this.sourceKey !== this.videoKey(this.cfg)) { this.stopSource(); this.ensureSource(); }
+    }
     // stop the picture a few seconds after nobody needs it; drop the camera link a while after tracking ends
     if (this.source && this.sourceIdle && t - this.sourceIdle > 5) this.stopSource();
     if (!s && this.link && !this.link.stopped && this.stoppedAt && t - this.stoppedAt > 1.5) this.link.stop();
@@ -1146,6 +1161,7 @@ class Cam {
       target: s && this.shownTarget && s.phase === 'following' ? box(this.shownTarget) : null,
       video: this.video, camera: link, helper: this.tracker.detector.available(),
       delay: s ? Math.round(s.latency * 100) / 100 : this.measuredLatency ?? null,
+      picture: (() => { const v = this.videoOf(); return v.kind === 'ndi' ? { kind: 'ndi', name: v.source, found: !!v.found } : { kind: v.kind }; })(),
     };
   }
   pushStatus(now_ = false) {

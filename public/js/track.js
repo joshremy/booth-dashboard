@@ -70,6 +70,7 @@ export function paintTrack(el, face, e, st) {
   const video = w.type === 'track';
   const accent = st.fill || '#22c55e';
   const sizes = t.showSizes !== false;
+  const shown = Object.keys(SHORT).filter((k) => !t.btn || t.btn[k] !== false); // framing buttons this widget shows
   const label = e.label && t.showLabel !== false ? esc(e.label) : '';
   face.innerHTML = `<div class="trk${video ? '' : ' trk-novideo'}" style="font-size:${num(st.fontSize, 14)}px;--trk-accent:${accent}">
     ${video
@@ -78,7 +79,7 @@ export function paintTrack(el, face, e, st) {
     <div class="trk-bar">
       <button class="trk-go" type="button"><span class="material-icons">center_focus_weak</span><span class="trk-go-t">Track</span></button>
       ${video && t.showOverlay !== false ? `<button class="trk-ovb${overlayOf(el) !== OVERLAYS[0] ? ' on' : ''}" type="button" title="Overlay: rule of thirds / histogram"><span class="material-icons">grid_on</span></button>` : ''}
-      ${sizes ? `<div class="trk-sizes">${Object.keys(SHORT).map((k) => `<button type="button" data-size="${k}">${SHORT[k]}</button>`).join('')}</div>` : ''}
+      ${sizes && shown.length ? `<div class="trk-sizes">${shown.map((k) => `<button type="button" data-size="${k}">${SHORT[k]}</button>`).join('')}</div>` : ''}
     </div>
     <div class="trk-status"></div>
   </div>`;
