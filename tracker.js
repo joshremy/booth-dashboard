@@ -629,7 +629,7 @@ class Cam {
   setSize(size) {
     const s = this.session;
     if (!s || !SHOTS[size]) return;
-    s.asked = size; s.size = size; s.holdScale = SHOTS[size].scale; s.manualZoomAt = null;
+    s.asked = size; s.size = size; s.custom = null; s.holdScale = SHOTS[size].scale; s.manualZoomAt = null;
     s.zoomWrongSince = -1e9; s.zoomEnded = -1e9; s.zoomDir = 0; // a size picked on purpose reframes now
     s.locking = true; s.lockStart = now();
     this.pushStatus(true);
@@ -676,6 +676,9 @@ class Cam {
         // frame as asked; otherwise keep the shot that was set up: its size class, and its exact size to hold
         s.size = s.asked || sizeOf(pick) || 'waist';
         s.holdScale = s.asked ? SHOTS[s.size].scale : pick.scale;
+        // "Keep the current framing": hold the shot exactly as it is — their size and how high they sit in the
+        // frame — not the nearest standard shot (a Thirds-like framing would otherwise jump to Full's).
+        s.custom = s.asked ? null : { ...SHOTS[s.size], name: 'Current framing', short: 'Current', eyeLine: clamp(pick.eye.y, 0.1, 0.45) };
         s.holdLearnUntil = t + 1.5;
         s.lastSeen = t;
         s.phase = 'following';
@@ -763,9 +766,9 @@ class Cam {
     if (s.manualZoomAt != null && t - s.manualZoomAt > 0.8) {
       s.manualZoomAt = null;
       s.zoomReadAt = t;
-      if (s.scale != null) { s.holdScale = s.scale; s.size = classify(s.scale, person.ankles, person.hips) || s.size; }
+      if (s.scale != null) { s.holdScale = s.scale; if (!s.custom) s.size = classify(s.scale, person.ankles, person.hips) || s.size; }
     }
-    const size = SHOTS[s.size];
+    const size = s.custom || SHOTS[s.size];
     if (!s.asked && t < s.holdLearnUntil && s.scale != null) s.holdScale = s.scale;
 
     let ey = size.eyeLine - eye.y; // eyes above the line: tilt up (corrected for the late picture below)
@@ -1156,7 +1159,7 @@ class Cam {
     if (s && this.video.status !== 'live' && this.video.detail) text = this.video.detail;
     return {
       type: 'track-status', cam: this.key, tracking: !!s, phase: s ? s.phase : 'idle',
-      size: s ? s.size : null, asked: s ? s.asked : null, text,
+      size: s && !s.custom ? s.size : null, asked: s ? s.asked : null, text, // (no framing button lit while keeping the current framing)
       people: recent ? (this.shown || []).map((p) => ({ b: box(p), o: p.o ? 1 : 0 })) : [],
       target: s && this.shownTarget && s.phase === 'following' ? box(this.shownTarget) : null,
       video: this.video, camera: link, helper: this.tracker.detector.available(),
