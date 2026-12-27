@@ -135,7 +135,10 @@ class NDI extends EventEmitter {
 
   startDiscovery() {
     if (this.discover || !this.lib) return;
+    // no helper built yet (a fresh copy before ndi/build.sh): no NDI, but don't take the server down
+    if (!fs.existsSync(BRIDGE)) { this.discoverError = 'The NDI helper isn’t built (zsh ndi/build.sh)'; return; }
     const p = spawn(BRIDGE, ['discover', '--lib', this.lib], { stdio: ['pipe', 'pipe', 'pipe'] });
+    p.on('error', (e) => { this.discoverError = e.message; });
     this.discover = p;
     let buf = '';
     p.stdout.on('data', (d) => {
@@ -194,6 +197,7 @@ class NDI extends EventEmitter {
     if (this.lib) args.push('--lib', this.lib);
     if (src && src.url) args.push('--url', src.url);
     const p = spawn(BRIDGE, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    p.on('error', (e) => this.setStreamStatus(s, 'error', 'NDI helper: ' + e.message));
     s.proc = p;
     this.setStreamStatus(s, 'connecting', s.opts.source);
     let buf = Buffer.alloc(0);
@@ -300,6 +304,7 @@ class NDI extends EventEmitter {
       if (src && src.url) args.push('--url', src.url);
       if (process.env.NDI_PTZ_DRY) args.push('--dry'); // testing: log commands without moving the camera
       const p = spawn(BRIDGE, args, { stdio: ['pipe', 'ignore', 'pipe'] });
+      p.on('error', (e) => console.log('[ndi] PTZ helper:', e.message));
       c.proc = p;
       p.stderr.on('data', (d) => {
         for (const line of String(d).split('\n')) {
