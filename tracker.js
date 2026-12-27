@@ -606,7 +606,9 @@ class Cam {
       walkW: 0, walkSpeed: 0, walkWY: 0, walkSpeedY: 0, squareSpan: null, turn: 0, turnSince: t,
       gallery: [], anchors: 1, galleryAt: -1e9, ownLook: null, otherLook: null, aloneSince: null, headAt: null,
       speed: clamp(num(o.speed, 1), 0.5, 2), tilt: o.tilt !== false, zoom: o.zoom !== false,
-      latency: clamp(num(o.latency, this.videoOf().kind === 'canon' ? 0.5 : 0.45), 0.1, 1.2),
+      // how late the picture is: measured while tracking (Canon), starting from the last measurement for this camera
+      latency: clamp(num(o.latency, this.measuredLatency ?? (this.videoOf().kind === 'canon' ? 0.5 : 0.45)), 0.1, 1.2),
+      latencyFixed: Number.isFinite(parseFloat(o.latency)), eyeLog: [], latencyAt: t,
     };
     this.message = '';
     this.link.start();
@@ -762,6 +764,9 @@ class Cam {
     const k = s.speed * (s.locking ? 1.8 : 1);
     const fovX = s.fov, fovY = s.fov * 9 / 16;
     const latency = s.latency;
+    s.eyeLog.push({ at: t, x: person.eye.x, fov: fovX });
+    while (s.eyeLog.length && t - s.eyeLog[0].at > 8) s.eyeLog.shift();
+    if (t - s.latencyAt > 2) { s.latencyAt = t; this.measureLatency(s); }
 
     // how fast they're really moving: their motion in the picture plus the camera's own motion then
     const dtFrame = Math.min(0.3, Math.max(0.03, s.lastEye ? t - s.lastEye.at : 0.07));
@@ -927,6 +932,47 @@ class Cam {
     return at(Math.min(to, last.at)) - at(from) + (sent / 100) * gain * since;
   }
 
+  /// How late the picture really is. Where the person stands in the room is where the camera pointed when the
+  /// picture was taken plus where they were in it. With the right delay that comes out as smooth movement; with
+  /// a wrong one, every camera move leaves a bump in it. So try delays from 0.1 to 1.2 s and keep the smoothest.
+  /// Needs the camera to have moved in the last few seconds (Canon position reports); NDI|HX, decoding and
+  /// person detection together vary a lot between setups, and a wrong guess makes the camera overshoot or lag.
+  measureLatency(s) {
+    if (s.latencyFixed || this.isVisca() || s.polls.length < 12 || s.eyeLog.length < 25) return;
+    const ps = s.polls;
+    const pans = ps.map((p) => p.pan), fovs = ps.map((p) => p.fov || s.fov);
+    if (Math.max(...pans) - Math.min(...pans) < 1.5) return; // the camera hardly moved: nothing to learn from
+    if (Math.max(...fovs) / Math.min(...fovs) > 1.05) return; // zooming muddles it
+    const log = s.eyeLog.filter((e) => e.at - 1.3 > ps[0].at);
+    if (log.length < 20) return;
+    // the person's picture positions on an even 0.1 s grid (detections wobble, so speeds are taken over 0.4 s)
+    const grid = [];
+    for (let at = log[0].at, j = 0; at <= log[log.length - 1].at; at += 0.1) {
+      while (j < log.length - 2 && log[j + 1].at < at) j++;
+      const a = log[j], b = log[j + 1];
+      if (!b || b.at - a.at > 0.5) continue;
+      const k = clamp((at - a.at) / (b.at - a.at || 1), 0, 1);
+      grid.push({ at, x: a.x + (b.x - a.x) * k, fov: a.fov });
+    }
+    if (grid.length < 30) return;
+    const cost = (L) => {
+      const w = grid.map((g) => this.angleAt(s, 'pan', g.at - L) + (g.x - 0.5) * g.fov);
+      let c = 0, pv = null;
+      for (let i = 4; i < w.length; i++) {
+        const v = (w[i] - w[i - 4]) / 0.4;
+        if (pv != null) c += (v - pv) * (v - pv);
+        pv = v;
+      }
+      return c;
+    };
+    let best = s.latency, bc = Infinity;
+    for (let L = 0.1; L <= 1.2001; L += 0.05) { const c = cost(L); if (c < bc) { bc = c; best = L; } }
+    if (bc < cost(s.latency) * 0.85) {
+      s.latency = clamp(s.latency + (best - s.latency) * 0.5, 0.1, 1.2);
+      this.measuredLatency = s.latency;
+    }
+  }
+
   /// Where the camera pointed (degrees) at a moment, from its position reports.
   angleAt(s, axis, time) {
     const ps = s.polls;
@@ -1036,7 +1082,7 @@ class Cam {
     }
     s.lastPos = { pan, tilt, at: t };
     s.polls.push({ at: t, pan, tilt, fov: pos.zoom > 50 ? pos.zoom / 100 : s.fov });
-    if (s.polls.length > 16) s.polls.splice(0, s.polls.length - 16);
+    if (s.polls.length > 48) s.polls.splice(0, s.polls.length - 48); // 12 s: enough to measure the picture delay
   }
 
   tick() {
@@ -1099,6 +1145,7 @@ class Cam {
       people: recent ? (this.shown || []).map((p) => ({ b: box(p), o: p.o ? 1 : 0 })) : [],
       target: s && this.shownTarget && s.phase === 'following' ? box(this.shownTarget) : null,
       video: this.video, camera: link, helper: this.tracker.detector.available(),
+      delay: s ? Math.round(s.latency * 100) / 100 : this.measuredLatency ?? null,
     };
   }
   pushStatus(now_ = false) {

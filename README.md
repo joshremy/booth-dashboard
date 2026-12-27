@@ -429,7 +429,7 @@ Both can control the same camera at once (for example the picture on one iPad an
 
 **Good to know:**
 - People are found on the dashboard computer with Apple's Vision framework, by a small helper built with the app (`vision/person-detect.swift`). It isn't face recognition and stores nothing.
-- The picture runs slightly behind real time, so tracking suits someone walking the stage, not running.
+- The picture runs slightly behind real time (NDI|HX, decoding and finding people add up). Tracking measures that delay while it follows someone and allows for it; the widget's Function tab shows the measured delay. A camera can't know someone has stopped until the picture shows it, so a little overshoot after a quick stop is normal. It suits someone walking the stage, not running.
 - A Canon lets one controller move it at a time. If Companion or the camera's web page has control, the widget says **Waiting for control of the camera** until it's free.
 - The tracking is adapted from [Churchfront Video](https://github.com/Churchfront/churchfront-video) (Apache License 2.0); see `NOTICE.md`.
 

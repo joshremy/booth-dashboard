@@ -1453,8 +1453,8 @@ function trackSection(w) {
     else if (!s) msg = 'Connecting…';
     else if (s.helper === false) { msg = 'The tracking helper isn’t built on the dashboard computer. Rebuild the app (zsh mac/build.sh), then restart the server.'; bad = true; }
     else if (s.video?.status !== 'live') { msg = s.video?.detail || 'Waiting for the camera’s picture…'; bad = true; }
-    else if (s.tracking) { msg = (s.camera?.ok === false ? '' : '✓ ') + (s.text || 'Tracking'); bad = s.camera?.ok === false; }
-    else msg = `✓ Picture is coming in${s.people?.length ? ` — ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'} in view` : ''}.`;
+    else if (s.tracking) { msg = (s.camera?.ok === false ? '' : '✓ ') + (s.text || 'Tracking') + (s.delay ? ` — picture delay ${s.delay.toFixed(2)} s` : ''); bad = s.camera?.ok === false; }
+    else msg = `✓ Picture is coming in${s.people?.length ? ` — ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'} in view` : ''}.${s.delay ? ` Picture delay ${s.delay.toFixed(2)} s (measured while tracking).` : ''}`;
     state.textContent = msg;
     state.className = 'ndi-status' + (bad ? ' bad' : '');
   };
