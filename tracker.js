@@ -32,12 +32,12 @@ const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
 /// joints, lead room for someone walking or facing one way, a little freedom to move before the
 /// camera follows. Sizes are measured by the eyes-to-shoulders drop as a share of frame height.
 const SHOTS = {
-  shoulders: { name: 'Shoulders up', short: 'Close', eyeLine: 0.29, scale: 0.36, leadRoom: 0.09, deadX: 0.08, deadY: 0.05 },
-  waist: { name: 'Waist up', short: 'Waist', eyeLine: 0.29, scale: 0.21, leadRoom: 0.11, deadX: 0.07, deadY: 0.05 },
-  full: { name: 'Full length', short: 'Full', eyeLine: 0.12, scale: 0.097, leadRoom: 0.13, deadX: 0.06, deadY: 0.04 },
+  shoulders: { name: 'Shoulders up', short: 'Close', eyeLine: 0.29, scale: 0.36, leadRoom: 0.06, deadX: 0.08, deadY: 0.05 },
+  waist: { name: 'Waist up', short: 'Waist', eyeLine: 0.29, scale: 0.21, leadRoom: 0.07, deadX: 0.07, deadY: 0.05 },
+  full: { name: 'Full length', short: 'Full', eyeLine: 0.12, scale: 0.097, leadRoom: 0.08, deadX: 0.06, deadY: 0.04 },
   // "Thirds": the Full size framed lower, head on the upper third line (eyes just above it), bottom of the frame at
   // the ankles; centred, with lead room when walking like the others. Saved as 'wide', its first name.
-  wide: { name: 'Thirds (head on the upper third)', short: 'Thirds', eyeLine: 0.25, scale: 0.097, leadRoom: 0.13, deadX: 0.06, deadY: 0.04 },
+  wide: { name: 'Thirds (head on the upper third)', short: 'Thirds', eyeLine: 0.25, scale: 0.097, leadRoom: 0.08, deadX: 0.06, deadY: 0.04 },
 };
 function classify(scale, ankles, hips) {
   if (scale != null) {
@@ -805,6 +805,14 @@ class Cam {
         for (const p of h) { const d = p.at - mt; st += d * d; sx += d * (p.x - mx); sy += d * (p.y - my); }
         if (st > 0) { s.moveX += (sx / st / fovX - s.moveX) * 0.5; s.moveY += (sy / st / fovY - s.moveY) * 0.5; }
       }
+      // and the last ~0.35 s on its own, to notice quickly when they stop
+      const r = h.filter((p) => t - p.at <= 0.35);
+      if (r.length >= 3) {
+        const n = r.length, mt = r.reduce((a, p) => a + p.at, 0) / n, mx = r.reduce((a, p) => a + p.x, 0) / n;
+        let st = 0, sx = 0;
+        for (const p of r) { const d = p.at - mt; st += d * d; sx += d * (p.x - mx); }
+        s.recentX = st > 0 ? sx / st / fovX : null;
+      } else s.recentX = null;
     } else {
       s.moveX += ((s.imgVX + camRX) - s.moveX) * 0.2;
       s.moveY += ((camRY - s.imgVY) - s.moveY) * 0.2;
@@ -816,9 +824,13 @@ class Cam {
     const bodyDir = t - s.turnSince > 0.3 ? s.turn : 0;
 
     // walking, as a steady speed the camera keeps up, eased in and out
-    const walking = (v, wKey, spKey, min, toward) => {
-      const d = v > min ? 1 : v < -min ? -1 : 0;
-      s[wKey] = Cam.walkWeight(s[wKey], d, dtFrame, Cam.walkConfirm(d, toward));
+    const walking = (v, wKey, spKey, min, toward, recent = null) => {
+      let d = v > min ? 1 : v < -min ? -1 : 0;
+      // They've stopped (or turned back): the last fraction of a second says so before the longer trend does.
+      // Let go of the walk quickly, or the camera carries on past them and has to come back.
+      const stopping = recent != null && s[wKey] !== 0 && Math.abs(s[spKey]) > 0 && recent * Math.sign(s[wKey]) < Math.abs(s[spKey]) * 0.4;
+      if (stopping) d = 0;
+      s[wKey] = Cam.walkWeight(s[wKey], d, dtFrame, Cam.walkConfirm(d, toward), stopping ? 0.15 : 0.6);
       const w = s[wKey];
       if (w === 0) { s[spKey] = 0; return 0; }
       if (d !== 0 && (d > 0) === (w > 0)) s[spKey] += (v - s[spKey]) * 0.15;
@@ -826,14 +838,21 @@ class Cam {
       const a = Math.abs(w);
       return s[spKey] * a * a * (3 - 2 * a);
     };
+    const shiftXEarly = (now_) => this.cameraShift(s, 'pan', now_ - latency + 0.05, now_) / fovX;
     // a slow walk across a wide shot is only a few percent of the frame a second; count it as walking
     const walkMin = !this.isVisca() && s.polls.length >= 2 ? 0.04 : 0.12; // VISCA's speed estimate is rougher
-    const walkVX = walking(s.moveX, 'walkW', 'walkSpeed', walkMin, bodyDir);
+    const walkVX = walking(s.moveX, 'walkW', 'walkSpeed', walkMin, bodyDir, s.recentX ?? null);
     const walkVY = walking(s.moveY, 'walkWY', 'walkSpeedY', walkMin * 1.25, 0);
     const walkingX = Math.abs(s.walkW) > 0.3, walkingY = Math.abs(s.walkWY) > 0.3;
 
     // lead room: the full lead only ahead of someone really walking; facing only nudges it
-    s.lead += (Cam.leadTarget(Math.abs(s.walkW) > 0.5 ? walkVX : 0, bodyDir, size.leadRoom) - s.lead) * 0.06;
+    // When they stop, the camera stops where it is and re-centres them slowly a moment later, instead of
+    // swinging straight back.
+    const leadWant = Cam.leadTarget(Math.abs(s.walkW) > 0.5 ? walkVX : 0, bodyDir, size.leadRoom);
+    if (Math.abs(s.walkW) > 0.5) s.walkedAt = t;
+    const justStopped = s.walkedAt != null && t - s.walkedAt < 1 && Math.abs(leadWant) < Math.abs(s.lead);
+    if (justStopped) s.lead = clamp(eye.x - shiftXEarly(t) - 0.5, -0.25, 0.25); // keep them where they are (if well in frame)
+    else s.lead += (leadWant - s.lead) * (Math.abs(leadWant) < Math.abs(s.lead) ? 0.04 : 0.06);
     // The picture is about `latency` seconds old. Work out where they are in the frame NOW: take off how far the
     // camera itself has turned since that picture (it knows where it's pointing), and add how far a walking
     // person has gone. Steering on the old picture alone makes the camera overshoot and swing back and forth.
