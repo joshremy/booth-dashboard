@@ -1153,13 +1153,16 @@ class Cam {
     const box = (b) => [r3(b.x), r3(b.y), r3(b.w), r3(b.h)];
     const recent = now() - this.peopleAt < 1.5;
     let text = this.message;
-    const link = this.link && s ? this.link.state() : { ok: true, text: '' };
+    let link = this.link && s ? this.link.state() : { ok: true, text: '' };
+    if (s && !link.ok && now() - s.started < 3 && !this.link.online) link = { ok: true, text: '' }; // still connecting
     if (s && !link.ok) text = link.text;
     else if (s && !text) text = PHASE_TEXT[s.phase] || '';
     if (s && this.video.status !== 'live' && this.video.detail) text = this.video.detail;
     return {
       type: 'track-status', cam: this.key, tracking: !!s, phase: s ? s.phase : 'idle',
-      size: s && !s.custom ? s.size : null, asked: s ? s.asked : null, text, // (no framing button lit while keeping the current framing)
+      // the framing button to light: the one asked for, or once someone is found, the standard shot being held
+      // (none while keeping the current framing, and none before the person is found)
+      size: s && (s.asked || (s.target && !s.custom)) ? s.size : null, asked: s ? s.asked : null, text,
       people: recent ? (this.shown || []).map((p) => ({ b: box(p), o: p.o ? 1 : 0 })) : [],
       target: s && this.shownTarget && s.phase === 'following' ? box(this.shownTarget) : null,
       video: this.video, camera: link, helper: this.tracker.detector.available(),
