@@ -711,7 +711,7 @@ class Cam {
       const o = s.eye || next.eye;
       s.eye = { x: o.x + (next.eye.x - o.x) * 0.5, y: o.y + (next.eye.y - o.y) * 0.4 };
       // their size is smoothed a lot once framed (no zoom hunting), little while first framing them (no overshoot)
-      if (next.scale != null) s.scale = s.scale != null ? s.scale + (next.scale - s.scale) * (s.locking ? 0.35 : 0.08) : next.scale;
+      if (next.scale != null) s.scale = s.scale != null ? s.scale + (next.scale - s.scale) * (s.locking ? 0.6 : 0.08) : next.scale;
       const z = sizeOf(next);
       if (z) s.seen = z;
       this.steer(s, next);
@@ -862,9 +862,13 @@ class Cam {
     const tilt = units(ry, fovY, s.gainTilt, s.tilting);
 
     // hold the shot size calmly: only when clearly wrong for 1.5 s, slowly, never hunting
-    let zoom = 0;
+    let zoom = 0, zr = null;
     if (s.zoom && s.manualZoomAt == null && s.holdScale != null && s.scale != null && person.scale != null) {
-      const r = Math.log(s.holdScale / s.scale); // positive: they look too small, zoom in
+      // Canon reports its angle of view: allow for how far it has zoomed since the (late) picture was taken,
+      // so a quick zoom stops on the right size instead of overshooting.
+      const zoomedSince = !this.isVisca() && s.polls.length >= 2 ? this.angleAt(s, 'fov', ta) / s.fov : 1;
+      const r = Math.log(s.holdScale / (s.scale * zoomedSince)); // positive: they look too small, zoom in
+      zr = r;
       const dir = r > 0 ? 1 : -1;
       if (s.locking && !s.zooming && Math.abs(r) > 0.12) { s.zooming = true; s.zoomDir = dir; } // no waiting the first time
       else if (s.zooming) {
@@ -876,12 +880,12 @@ class Cam {
         if (t - s.zoomWrongSince > 1.5 && settled && !reversing) { s.zooming = true; s.zoomDir = dir; }
       } else s.zoomWrongSince = null;
       if (s.zooming) {
-        const v = s.locking ? Math.min(0.9, Math.max(0.12, Math.abs(r) * 0.8)) : Math.min(0.45, Math.max(0.04, Math.abs(r) * 0.3));
+        const v = s.locking ? Math.min(2.1, Math.max(0.2, Math.abs(r) * 2.2)) : Math.min(0.45, Math.max(0.04, Math.abs(r) * 0.3));
         zoom = Math.round((r > 0 ? v : -v) * 50) / 50;
       }
     } else if (s.zooming) { s.zooming = false; s.zoomEnded = t; }
     // framed: the size is right (or zoom is off) and they're inside the dead zone
-    if (s.locking && !s.zooming && Math.abs(ex) < size.deadX && (!s.zoom || s.holdScale == null || s.scale == null || Math.abs(Math.log(s.holdScale / s.scale)) < 0.12)) s.locking = false;
+    if (s.locking && !s.zooming && Math.abs(ex) < size.deadX && (zr == null || Math.abs(zr) < 0.12)) s.locking = false;
     this.send(s, pan, tilt, zoom);
   }
 
@@ -1009,7 +1013,7 @@ class Cam {
       s.gainTilt = learn(s.gainTilt, tilt - s.lastPos.tilt, asked('tilt'));
     }
     s.lastPos = { pan, tilt, at: t };
-    s.polls.push({ at: t, pan, tilt });
+    s.polls.push({ at: t, pan, tilt, fov: pos.zoom > 50 ? pos.zoom / 100 : s.fov });
     if (s.polls.length > 16) s.polls.splice(0, s.polls.length - 16);
   }
 
