@@ -1519,8 +1519,8 @@ function trackSection(w) {
   // ---- On the widget: what it shows
   const display = section('On the widget', false,
     isVideo ? check(w, 'track.showOverlay', 'Overlay button (rule of thirds / histogram)', { defTrue: true, rerender: true }) : null,
-    check(w, 'track.showLabel', isVideo ? 'Show the name on the picture' : 'Show the name above the buttons', { defTrue: true, rerender: true }),
-    h('div', { class: 'hint' }, 'The name is the widget’s label (Appearance tab). People are found on the dashboard computer with Apple’s Vision framework; nothing is stored.'),
+    check(w, 'track.showLabel', isVideo ? 'Show the widget’s label on the picture' : 'Show the widget’s label above the buttons', { defTrue: true, rerender: true }),
+    h('div', { class: 'hint' }, 'The label is the widget’s name from the Appearance tab, e.g. “Center cam”, to tell cameras apart. It doesn’t name the person: tracking never identifies who anyone is, and nothing is stored.'),
   );
   return [camera, framing, movement, display];
 }
