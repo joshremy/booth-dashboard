@@ -581,6 +581,7 @@ class Cam {
     this.people = r.people;
     this.peopleAt = now();
     if (this.session) this.update(r.people);
+    this.smoothBoxes();
     this.pushStatus();
   }
 
@@ -598,6 +599,7 @@ class Cam {
       panning: false, tilting: false, zooming: false, sentPan: 0, sentTilt: 0, sentZoom: 0,
       fov: 40, lastPos: null, gainPan: 1, gainTilt: 1, sentLog: [], lastEye: null, imgVX: 0, imgVY: 0, moveX: 0, moveY: 0,
       polling: false, zoomReadAt: t, polls: [], zoomWrongSince: null, zoomEnded: -1e9, zoomDir: 0, holdLearnUntil: -1e9,
+      locking: true, lockStart: t, // the first framing after Track (or a size button) is quick; after that, calm
       walkW: 0, walkSpeed: 0, walkWY: 0, walkSpeedY: 0, squareSpan: null, turn: 0, turnSince: t,
       gallery: [], anchors: 1, galleryAt: -1e9, ownLook: null, otherLook: null, aloneSince: null, headAt: null,
       speed: clamp(num(o.speed, 1), 0.5, 2), tilt: o.tilt !== false, zoom: o.zoom !== false,
@@ -614,6 +616,7 @@ class Cam {
     if (!s || !SHOTS[size]) return;
     s.asked = size; s.size = size; s.holdScale = SHOTS[size].scale; s.manualZoomAt = null;
     s.zoomWrongSince = -1e9; s.zoomEnded = -1e9; s.zoomDir = 0; // a size picked on purpose reframes now
+    s.locking = true; s.lockStart = now();
     this.pushStatus(true);
   }
   /** Stops the camera and ends the session (no message). */
@@ -626,11 +629,13 @@ class Cam {
       if (s.sentZoom !== 0) this.link.zoom(0);
     }
   }
-  stopTracking(why) {
+  stopTracking(why, release = false) {
     if (!this.session) return;
     this.halt();
     this.message = why || '';
     this.stoppedAt = now();
+    // let go of the camera's control once the stop has gone out, so other controllers can move it
+    if (release) setTimeout(() => { if (!this.session && this.link) this.link.stop(); }, 350);
     this.ensureSource();
     this.pushStatus(true);
     console.log(`[track] ${this.cfg.host}: stopped${why ? ' — ' + why : ''}`);
@@ -669,8 +674,28 @@ class Cam {
     const gone = t - s.lastSeen;
     const reach = Math.min(0.5, 0.2 + Math.max(last.core.w, last.core.h) * 0.6 + gone * 0.15);
     const lc = center(last.core);
-    const candidates = people.map((p) => ({ position: dist(center(p.core), lc), appearance: s.gallery.length && p.look ? galleryDistance(p.look, s.gallery) : null }));
-    const choice = chooseIdentity(candidates, reach, gone, { own: s.ownLook, others: s.otherLook });
+    // Someone a very different size (nearer or farther from the camera) isn't them, unless they've been gone a while.
+    const sizeOk = (p) => p.outline !== last.outline || gone > 2 || Math.abs(Math.log(Math.max(0.02, p.box.h) / Math.max(0.02, last.box.h))) < 0.45;
+    const candidates = people.map((p) => ({
+      position: sizeOk(p) ? dist(center(p.core), lc) : Infinity,
+      appearance: s.gallery.length && p.look ? galleryDistance(p.look, s.gallery) : null,
+    }));
+    let choice = chooseIdentity(candidates, reach, gone, { own: s.ownLook, others: s.otherLook });
+    // A pick that isn't sure by looks must be right where they were (allowing for walking): when the
+    // person is missed for a frame or two in a crowd, the nearest stranger mustn't take their place.
+    // People seen at the same time as them are someone else: those are followed too (loosely) and
+    // never taken for the person being followed unless their looks clearly match.
+    const strangers = s.strangers || [];
+    const isStranger = (p) => strangers.some((q) => dist(center(p.core), q) < Math.max(0.05, p.core.w * 0.6));
+    if (choice && !choice.sure) {
+      const tight = 0.03 + last.core.w * 0.5 + Math.min(gone, 3) * 0.2;
+      if (candidates[choice.i].position > tight || (gone > 0.12 && isStranger(people[choice.i]))) choice = null;
+    }
+    // where everyone else is now
+    // (someone no longer in view is forgotten, so the followed person coming back there isn't mistaken for them)
+    const moved = (list) => strangers.map((q) => { const n = minBy(list, (p) => dist(center(p.core), q)); return n && dist(center(n.core), q) < 0.08 ? center(n.core) : null; }).filter(Boolean);
+    if (choice) s.strangers = people.filter((_, j) => j !== choice.i).map((p) => center(p.core));
+    else s.strangers = moved(people);
     if (choice) {
       const next = { ...people[choice.i] };
       // arms up or across the body can hide the landmarks for a moment: keep the head where it was
@@ -685,7 +710,8 @@ class Cam {
       this.message = '';
       const o = s.eye || next.eye;
       s.eye = { x: o.x + (next.eye.x - o.x) * 0.5, y: o.y + (next.eye.y - o.y) * 0.4 };
-      if (next.scale != null) s.scale = s.scale != null ? s.scale + (next.scale - s.scale) * 0.08 : next.scale;
+      // their size is smoothed a lot once framed (no zoom hunting), little while first framing them (no overshoot)
+      if (next.scale != null) s.scale = s.scale != null ? s.scale + (next.scale - s.scale) * (s.locking ? 0.35 : 0.08) : next.scale;
       const z = sizeOf(next);
       if (z) s.seen = z;
       this.steer(s, next);
@@ -728,7 +754,9 @@ class Cam {
     if (!s.asked && t < s.holdLearnUntil && s.scale != null) s.holdScale = s.scale;
 
     const ey = size.eyeLine - eye.y; // eyes above the line: tilt up
-    const k = s.speed;
+    // first lock-on: pan and zoom briskly to the framing, then hand over to the calm, smooth follow
+    if (s.locking && t - s.lockStart > 6) s.locking = false;
+    const k = s.speed * (s.locking ? 1.8 : 1);
     const fovX = s.fov, fovY = s.fov * 9 / 16;
     const latency = s.latency;
 
@@ -809,7 +837,8 @@ class Cam {
     if (s.zoom && s.manualZoomAt == null && s.holdScale != null && s.scale != null && person.scale != null) {
       const r = Math.log(s.holdScale / s.scale); // positive: they look too small, zoom in
       const dir = r > 0 ? 1 : -1;
-      if (s.zooming) {
+      if (s.locking && !s.zooming && Math.abs(r) > 0.12) { s.zooming = true; s.zoomDir = dir; } // no waiting the first time
+      else if (s.zooming) {
         if (Math.abs(r) < 0.08 || dir !== s.zoomDir) { s.zooming = false; s.zoomEnded = t; s.zoomWrongSince = null; }
       } else if (Math.abs(r) > 0.3) {
         if (s.zoomWrongSince == null) s.zoomWrongSince = t;
@@ -818,10 +847,12 @@ class Cam {
         if (t - s.zoomWrongSince > 1.5 && settled && !reversing) { s.zooming = true; s.zoomDir = dir; }
       } else s.zoomWrongSince = null;
       if (s.zooming) {
-        const v = Math.min(0.45, Math.max(0.04, Math.abs(r) * 0.3));
+        const v = s.locking ? Math.min(0.9, Math.max(0.12, Math.abs(r) * 0.8)) : Math.min(0.45, Math.max(0.04, Math.abs(r) * 0.3));
         zoom = Math.round((r > 0 ? v : -v) * 50) / 50;
       }
     } else if (s.zooming) { s.zooming = false; s.zoomEnded = t; }
+    // framed: the size is right (or zoom is off) and they're inside the dead zone
+    if (s.locking && !s.zooming && Math.abs(ex) < size.deadX && (!s.zoom || s.holdScale == null || s.scale == null || Math.abs(Math.log(s.holdScale / s.scale)) < 0.12)) s.locking = false;
     this.send(s, pan, tilt, zoom);
   }
 
@@ -938,13 +969,35 @@ class Cam {
     }
     // stop the picture a few seconds after nobody needs it; drop the camera link a while after tracking ends
     if (this.source && this.sourceIdle && t - this.sourceIdle > 5) this.stopSource();
-    if (!s && this.link && !this.link.stopped && this.stoppedAt && t - this.stoppedAt > 20) this.link.stop();
+    if (!s && this.link && !this.link.stopped && this.stoppedAt && t - this.stoppedAt > 1.5) this.link.stop();
     if (s || this.watchers.size) this.idleSince = 0; else if (!this.idleSince) this.idleSince = t;
   }
   dispose() {
     this.halt();
     this.stopSource();
     setTimeout(() => this.link?.stop(), 800);
+  }
+
+  /// Outlines drawn on the dashboard follow each person smoothly instead of jumping with every frame.
+  smoothBoxes() {
+    const iou = (a, b) => {
+      const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+      const y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+      const i = x * y;
+      return i / (a.w * a.h + b.w * b.h - i || 1);
+    };
+    const ease = (prev, cur, k) => (prev ? { x: prev.x + (cur.x - prev.x) * k, y: prev.y + (cur.y - prev.y) * k, w: prev.w + (cur.w - prev.w) * k, h: prev.h + (cur.h - prev.h) * k } : { ...cur });
+    const old = this.shown || [];
+    const used = new Set();
+    this.shown = this.people.map((p) => {
+      let best = null, bv = 0.25;
+      old.forEach((o, j) => { if (!used.has(j)) { const v = iou(o, p.box); if (v > bv) { bv = v; best = j; } } });
+      if (best != null) used.add(best);
+      return { ...ease(best != null ? old[best] : null, p.box, 0.4), o: p.outline };
+    });
+    const s = this.session;
+    const t = s && s.target && s.phase === 'following' ? s.target.box : null;
+    this.shownTarget = t ? ease(this.shownTarget, t, 0.4) : null;
   }
 
   // ---- state for the dashboard
@@ -961,8 +1014,8 @@ class Cam {
     return {
       type: 'track-status', cam: this.key, tracking: !!s, phase: s ? s.phase : 'idle',
       size: s ? s.size : null, asked: s ? s.asked : null, text,
-      people: recent ? this.people.map((p) => ({ b: box(p.box), o: p.outline ? 1 : 0 })) : [],
-      target: s && s.target && s.phase === 'following' ? box(s.target.box) : null,
+      people: recent ? (this.shown || []).map((p) => ({ b: box(p), o: p.o ? 1 : 0 })) : [],
+      target: s && this.shownTarget && s.phase === 'following' ? box(this.shownTarget) : null,
       video: this.video, camera: link, helper: this.tracker.detector.available(),
     };
   }
@@ -987,12 +1040,18 @@ class Tracker {
     this.cams = new Map();
     this.detector = new Detector();
     this.timer = setInterval(() => this.tick(), 250);
-    // a hand on the same camera's NDI joystick ends tracking; zooming by hand keeps it and holds the new size
+    // A hand on the same camera (an NDI joystick, zoom rocker or preset) takes over at once: tracking
+    // stops and lets go of the camera's control, so the joystick's moves go through. The camera is
+    // matched by its NDI name or by its IP address (NDI sources carry the camera's address), so it
+    // works when tracking watches the Canon's own preview instead of NDI.
     ndi.on('ptz-manual', (source, kind) => {
+      const url = (ndi.sources || []).find((x) => x.name === source)?.url || '';
+      const ip = String(url).replace(/^[a-z]+:\/\//i, '').split(/[:/]/)[0];
       for (const c of this.cams.values()) {
-        if (!c.session || c.videoOf().kind !== 'ndi' || c.videoOf().source !== source) continue;
-        if (kind === 'zoom') c.manualZoom();
-        else c.stopTracking('Stopped: the camera was moved by hand.');
+        if (!c.session) continue;
+        const v = c.videoOf();
+        if (!((v.kind === 'ndi' && v.source === source) || (ip && ip === c.cfg.host))) continue;
+        c.stopTracking(kind === 'zoom' ? 'Stopped: the camera was zoomed by hand.' : 'Stopped: the joystick took over.', true);
       }
     });
   }
