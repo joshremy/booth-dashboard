@@ -93,7 +93,7 @@ export function paintTrack(el, face, e, st) {
   const label = e.label && t.showLabel !== false ? esc(e.label) : '';
   face.innerHTML = `<div class="trk${video ? '' : ' trk-novideo'}" style="font-size:${num(st.fontSize, 14)}px;--trk-accent:${accent}">
     ${video
-      ? `<div class="trk-video"><img class="trk-img ndi-img" alt=""><canvas class="ndi-ov"></canvas><canvas class="ndi-hist"></canvas><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div>${label ? `<div class="trk-label">${label}</div>` : ''}</div>`
+      ? `<div class="trk-video"><img class="trk-img ndi-img" alt=""><canvas class="ndi-ov"></canvas><canvas class="ndi-hist"></canvas><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div>${t.showLabel !== false ? '<div class="trk-label" style="display:none"></div>' : ''}</div>`
       : label ? `<div class="trk-title">${label}</div>` : ''}
     <div class="trk-bar">
       <button class="trk-go" type="button"><span class="material-icons">center_focus_weak</span><span class="trk-go-t trk-t">Track</span></button>
@@ -140,6 +140,13 @@ function update(el) {
   st.classList.toggle('warn', warn);
   st.classList.toggle('ok', tracking && !warn);
 
+  // camera name in the corner of the picture: from its NDI source, or its address for a Canon's own preview
+  const nameEl = el.querySelector('.trk-label');
+  if (nameEl) {
+    const name = cameraName(s, cam);
+    nameEl.textContent = name;
+    nameEl.style.display = name ? '' : 'none';
+  }
   const msg = el.querySelector('.trk-msg');
   if (msg) {
     const v = s?.video;
@@ -148,6 +155,14 @@ function update(el) {
     msg.style.display = m ? '' : 'none';
   }
   drawBoxes(el);
+}
+
+/** A camera's name for the picture: its NDI stream name ("CR-N500 (Center)" → "Center"), else its address. */
+function cameraName(s, cam) {
+  const p = s?.picture;
+  if (p?.kind === 'ndi' && p.name) { const m = /\(([^)]+)\)\s*$/.exec(p.name); return (m ? m[1] : p.name).trim(); }
+  if (cam.ndi) { const m = /\(([^)]+)\)\s*$/.exec(cam.ndi); return (m ? m[1] : cam.ndi).trim(); }
+  return cam.host || '';
 }
 
 /** Outlines everyone tracking can see; the person being followed in the accent colour. */

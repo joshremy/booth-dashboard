@@ -1519,8 +1519,10 @@ function trackSection(w) {
   // ---- On the widget: what it shows
   const display = section('On the widget', false,
     isVideo ? check(w, 'track.showOverlay', 'Overlay button (rule of thirds / histogram)', { defTrue: true, rerender: true }) : null,
-    check(w, 'track.showLabel', isVideo ? 'Show the widget’s label on the picture' : 'Show the widget’s label above the buttons', { defTrue: true, rerender: true }),
-    h('div', { class: 'hint' }, 'The label is the widget’s name from the Appearance tab, e.g. “Center cam”, to tell cameras apart. It doesn’t name the person: tracking never identifies who anyone is, and nothing is stored.'),
+    check(w, 'track.showLabel', isVideo ? 'Show camera name' : 'Show the widget’s label above the buttons', { defTrue: true, rerender: true }),
+    h('div', { class: 'hint' }, isVideo
+      ? 'Shows the camera’s name in the corner of the picture, taken from its NDI source (or its IP address when using the Canon’s own preview).'
+      : 'The label is the widget’s name from the Appearance tab, e.g. “Center cam”.'),
   );
   return [camera, framing, movement, display];
 }
