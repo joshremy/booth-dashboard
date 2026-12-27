@@ -5,6 +5,7 @@ import { createWidgetEl, repaintForVars, repaintForButtons, paint, CAMERA_TOOLS,
 import { initEditor, drawHandles, addWidget, addCameraTool, layersTopFirst, nextVarName, canvasPoint } from './editor.js';
 import { renderLayersPanel } from './layers.js';
 import { syncNdi } from './ndi.js';
+import { syncTrack } from './track.js';
 import { updatePtzBadge } from './ptz.js';
 import { TEMPLATES, buildTemplate, templatePreview, widgetsPreview, buildPreset } from './templates.js';
 import * as inspector from './inspector.js';
@@ -59,6 +60,7 @@ function renderCanvas() {
   if (S.mode === 'edit') drawOpPreview();
   drawHandles();
   syncNdi(canvas);
+  syncTrack(canvas);
 }
 
 // ---------------------------------------------------------------- Operate-mode preview (Edit mode)
@@ -599,7 +601,10 @@ $('#btn-camera-tools').onclick = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   contextMenu(r.left, r.bottom + 4, [
     { header: 'PTZ camera controls' },
-    ...CAMERA_TOOLS.map((t) => ({ label: t.label, icon: t.icon, onClick: () => { addCameraTool(t.key); ls.set('side', 'inspector'); renderSide(); } })),
+    ...CAMERA_TOOLS.flatMap((t, i, all) => [
+      ...(t.group && t.group !== all[i - 1]?.group ? ['-', { header: t.group }] : []),
+      { label: t.label, icon: t.icon, onClick: () => { addCameraTool(t.key); ls.set('side', 'inspector'); renderSide(); } },
+    ]),
   ]);
 };
 // Toolbar strip: fade the edge that has more buttons, and let the mouse wheel scroll it sideways

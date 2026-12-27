@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
+const { Tracker } = require('./tracker');
 
 // The standalone app keeps the helper in its Contents/MacOS folder and passes its path in NDI_BRIDGE.
 const BRIDGE = process.env.NDI_BRIDGE || path.join(__dirname, 'bin', 'ndi-bridge');
@@ -105,6 +106,7 @@ class NDI extends EventEmitter {
     this.clients = new Set();
     this.ptz = new Map(); // source -> PTZ controller
     this.refreshLibrary();
+    this.tracker = new Tracker(this); // auto tracking (tracker.js) shares this WebSocket and the NDI pictures
     setInterval(() => this.ptzWatchdog(), 250);
     setInterval(() => this.housekeeping(), 2000);
     setInterval(() => { for (const c of this.clients) this.sendRaw(c, wsFrame(0x9, Buffer.alloc(0))); }, 20000);
@@ -178,7 +180,7 @@ class NDI extends EventEmitter {
     const key = NDI.keyOf(opts);
     let s = this.streams.get(key);
     if (!s) {
-      s = { key, opts, test: opts.source === '__test__', proc: null, frame: null, status: 'starting', detail: '', subs: new Set(), idleSince: 0, restarts: 0 };
+      s = { key, opts, test: opts.source === '__test__', proc: null, frame: null, status: 'starting', detail: '', subs: new Set(), taps: new Set(), idleSince: 0, restarts: 0 };
       this.streams.set(key, s);
     }
     if (!s.proc) this.startStream(s);
@@ -204,6 +206,7 @@ class NDI extends EventEmitter {
         buf = buf.slice(4 + len);
         s.frame = jpeg;
         s.restarts = 0;
+        for (const t of s.taps) { try { t.frame(jpeg); } catch (e) { console.error('[ndi] tap:', e.message); } }
         this.broadcastFrame(s, jpeg);
       }
     });
@@ -228,6 +231,7 @@ class NDI extends EventEmitter {
   setStreamStatus(s, status, detail) {
     s.status = status;
     s.detail = detail || '';
+    for (const t of s.taps || []) { try { t.status?.(status, s.detail); } catch {} }
     const msg = wsFrame(0x1, Buffer.from(JSON.stringify({ type: 'status', key: s.key, status, detail: s.detail })));
     for (const c of s.subs) this.sendRaw(c, msg);
   }
@@ -248,13 +252,32 @@ class NDI extends EventEmitter {
   sendRaw(c, buf) {
     try { c.socket.write(buf); } catch {}
   }
+  sendJSON(c, obj) { this.sendRaw(c, wsFrame(0x1, Buffer.from(JSON.stringify(obj)))); }
+  /** A picture for one client, under `key`; dropped for a slow client instead of queued. */
+  sendFrame(c, key, jpeg) {
+    if (!c.socket || c.socket.writableLength > 1.5 * 1024 * 1024) return;
+    const k = Buffer.from(key);
+    const head = Buffer.alloc(2);
+    head.writeUInt16BE(k.length);
+    this.sendRaw(c, wsFrame(0x2, Buffer.concat([head, k, jpeg])));
+  }
+
+  /** Server-side use of a stream's pictures (auto tracking): calls frame(jpeg) for each one and
+   *  status(status, detail) when it changes. Keeps the stream running until the returned function is called. */
+  tap(req, frame, status) {
+    const s = this.ensureStream(NDI.normalise(req));
+    const t = { frame, status };
+    s.taps.add(t);
+    if (status) status(s.status, s.detail);
+    return () => s.taps.delete(t);
+  }
 
   housekeeping() {
     const now = Date.now();
     const wantNdi = [...this.streams.values()].some((s) => !s.test) || this.clients.size > 0;
     if (wantNdi && this.lib && !this.discover) this.startDiscovery();
     for (const s of this.streams.values()) {
-      if (s.subs.size) {
+      if (s.subs.size || s.taps.size) {
         s.idleSince = 0;
         if (!s.proc && s.status !== 'nolib' && s.restarts < 1000) this.startStream(s);
       } else {
@@ -308,6 +331,9 @@ class NDI extends EventEmitter {
     const f = (v) => Math.max(-1, Math.min(1, Number(v) || 0)).toFixed(3);
     const now = Date.now();
     const mv = c.moving.get(client) || {};
+    // tell auto tracking a hand is on this camera (it stops, or for a zoom, holds the new size)
+    if ((m.cmd === 'move' && (Number(m.pan) || Number(m.tilt))) || m.cmd === 'recall') this.emit('ptz-manual', c.source, 'move');
+    else if (m.cmd === 'zoom' && Number(m.speed)) this.emit('ptz-manual', c.source, 'zoom');
     switch (m.cmd) {
       case 'move': mv.pt = Number(m.pan) || Number(m.tilt) ? now : 0; this.ptzLine(c, `PT ${f(m.pan)} ${f(m.tilt)}`); break;
       case 'zoom': mv.z = Number(m.speed) ? now : 0; this.ptzLine(c, `Z ${f(m.speed)}`); break;
@@ -359,6 +385,7 @@ class NDI extends EventEmitter {
     const bye = () => {
       this.clients.delete(c);
       for (const k of c.keys) this.streams.get(k)?.subs.delete(c);
+      this.tracker.drop(c);
       for (const p of this.ptz.values()) {
         p.watchers.delete(c);
         const mv = p.moving.get(c);
@@ -373,6 +400,8 @@ class NDI extends EventEmitter {
 
   onClientMessage(c, msg) {
     if (msg.type === 'ptz') return this.ptzCommand(c, msg);
+    if (msg.type === 'track-watch') return this.tracker.watch(c, msg.cams);
+    if (msg.type === 'track') return this.tracker.command(c, msg);
     if (msg.type === 'ptz-watch' && Array.isArray(msg.sources)) {
       const want = new Set(msg.sources.map(String).filter(Boolean));
       for (const p of this.ptz.values()) if (!want.has(p.source)) p.watchers.delete(c);

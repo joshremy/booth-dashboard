@@ -9,6 +9,7 @@ import { companionBrowser } from './panels.js';
 import { SKINS, presetFor, applySkin, skinOf, pageWidgetIds, setGlassVariant, newWidgetSkin, newWidgetGlass, setNewWidgetSkin, menuSkin, menuGlass, setMenuSkin, menuSkinClasses, dressMenus } from './skins.js';
 import { previewLockScreen } from './lock.js';
 import { ptzStatus } from './ndi.js';
+import { trackStatusOf } from './track.js';
 
 let root;
 export function initInspector(el) {
@@ -774,6 +775,7 @@ function widgetInspector(w) {
       t === 'status' ? statusSection(w) : null,
       t === 'checklist' ? checklistSection(w) : null,
       t === 'web' ? webSection(w) : null,
+      t === 'track' || t === 'trackbtns' ? trackSection(w) : null,
     ],
     feedback: [t === 'button' || t === 'fader' || t === 'dial' || t === 'ndi' ? companionSection(w) : null, rulesSection(w)],
     layout: [layoutSection(w)],
@@ -1433,6 +1435,63 @@ function ptzSection(w) {
   return section(t === 'joystick' ? 'PTZ joystick' : 'Zoom / focus rocker', true, ...body);
 }
 
+// ---------------------------------------------------------------- auto tracking
+function trackSection(w) {
+  w.track ||= {};
+  const t = w.track;
+  const proto = t.proto || 'canon';
+  const video = t.video || 'auto';
+  const portDef = { canon: '80', 'visca-udp': '52381', 'visca-tcp': '5678' }[proto];
+  const host = text(w, 'track.host', { placeholder: 'e.g. 192.168.1.50', varBtn: false });
+  const state = h('div', { class: 'ndi-status' });
+  const upd = () => {
+    const cur = findWidget(w.id) || w;
+    const s = trackStatusOf(cur);
+    const c = cur.track || {};
+    let msg, bad = false;
+    if (!c.host) { msg = 'Type the camera’s IP address.'; bad = true; }
+    else if (!s) msg = 'Connecting…';
+    else if (s.helper === false) { msg = 'The tracking helper isn’t built on the dashboard computer. Rebuild the app (zsh mac/build.sh), then restart the server.'; bad = true; }
+    else if (s.video?.status !== 'live') { msg = s.video?.detail || 'Waiting for the camera’s picture…'; bad = true; }
+    else if (s.tracking) { msg = (s.camera?.ok === false ? '' : '✓ ') + (s.text || 'Tracking'); bad = s.camera?.ok === false; }
+    else msg = `✓ Picture is coming in${s.people?.length ? ` — ${s.people.length} ${s.people.length === 1 ? 'person' : 'people'} in view` : ''}.`;
+    state.textContent = msg;
+    state.className = 'ndi-status' + (bad ? ' bad' : '');
+  };
+  liveUpdaters.push(upd);
+  setTimeout(upd, 400);
+  upd();
+  const videoOpts = [['auto', proto === 'canon' ? 'Automatic — NDI if picked below, otherwise the Canon’s own preview' : 'Automatic — the NDI picture picked below'], ['ndi', 'NDI']];
+  if (proto === 'canon') videoOpts.push(['canon', 'The Canon’s own preview (no NDI needed)']);
+  const body = [
+    state,
+    field('Camera control', select(w, 'track.proto', [
+      ['canon', 'Canon (HTTP) — CR-N series and other Canon PTZs'],
+      ['visca-udp', 'VISCA over IP (UDP) — Sony, BirdDog, Panasonic, newer PTZOptics'],
+      ['visca-tcp', 'VISCA over TCP — PTZOptics and most budget cameras'],
+    ], { rerender: true })),
+    h('div', { class: 'grid2' },
+      h('label', { class: 'field' }, h('span', {}, 'Camera address'), host),
+      h('label', { class: 'field' }, h('span', {}, 'Port'), number(w, 'track.port', { min: 1, max: 65535, placeholder: portDef }))),
+    field('Picture to track from', select(w, 'track.video', videoOpts, { rerender: true })),
+  ];
+  if (video !== 'canon') body.push(field('NDI picture of this camera', ndiSourceSelect(w, 'track.ndi')));
+  body.push(
+    h('div', { class: 'hint' }, proto === 'canon'
+      ? 'Canon cameras need no login for this. The camera lets one controller move it at a time: if Companion or the camera’s web page has control, tracking waits for it.'
+      : 'Turn on the camera’s VISCA over IP setting if it has one. VISCA cameras don’t send a picture this way, so pick their NDI picture.'),
+    field('Shot when tracking starts', select(w, 'track.shot', [['auto', 'Keep the current framing'], ['shoulders', 'Close (shoulders up)'], ['waist', 'Waist up'], ['full', 'Full length']])),
+    slider(w, 'track.speed', 'Follow speed', 0.5, 2, 0.1, 1, '×'),
+    check(w, 'track.tilt', 'Tilt to follow them up and down', { defTrue: true }),
+    check(w, 'track.zoom', 'Zoom gently to keep them the same size', { defTrue: true }),
+    check(w, 'track.showSizes', 'Show the Close / Waist / Full buttons', { defTrue: true, rerender: true }),
+    check(w, 'track.showLabel', w.type === 'track' ? 'Show the name on the picture' : 'Show the name above the buttons', { defTrue: true, rerender: true }),
+    h('div', { class: 'hint' }, (w.type === 'track' ? 'In Operate mode, tap a person on the picture to follow them, or press Track to follow whoever is nearest the middle. ' : 'Track follows whoever is nearest the middle of the shot. ')
+      + 'Close, Waist and Full reframe the shot. Tracking keeps going until Stop is pressed (or the same camera’s NDI joystick moves it). People are found on the dashboard computer with Apple’s Vision framework; nothing is stored.'),
+  );
+  return section('Auto tracking', true, ...body);
+}
+
 // ---------------------------------------------------------------- NDI video
 function ndiSection(w) {
   w.ndi ||= { source: '', preset: 'medium', fit: 'contain', showLabel: true };
@@ -1704,7 +1763,7 @@ function meterSection(w) {
   return section('Meter', true,
     field('Variable to display', varField(w, 'control.var')),
     h('div', { class: 'grid4' },
-      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'control.min')),
+      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'control.min', { step: 'any', placeholder: '-99' })),
       h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'control.max')),
       h('label', { class: 'field' }, h('span', {}, 'Warn ≥'), number(w, 'control.warnAt', { step: 'any' })),
       h('label', { class: 'field' }, h('span', {}, 'Peak ≥'), number(w, 'control.peakAt', { step: 'any' }))),
@@ -1969,7 +2028,7 @@ function stripSection(w) {
   if (m.enabled !== false) {
     meter.push(field('Meter variable', varField(w, 'strip.meter.var')));
     meter.push(h('div', { class: 'grid4' },
-      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'strip.meter.min')),
+      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'strip.meter.min', { step: 'any', placeholder: '-99' })),
       h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'strip.meter.max')),
       h('label', { class: 'field' }, h('span', {}, 'Warn ≥'), number(w, 'strip.meter.warnAt', { step: 'any' })),
       h('label', { class: 'field' }, h('span', {}, 'Peak ≥'), number(w, 'strip.meter.peakAt', { step: 'any' }))));
@@ -2196,10 +2255,11 @@ function webSection(w) {
   return section('Webpage', true,
     field('Web address', text(w, 'web.url', { placeholder: 'e.g. 192.168.1.50:1025/stage or https://…' })),
     h('div', { class: 'row' }, h('button', { onclick: () => { const u = String(c.url || '').trim(); if (u) window.open(/^https?:/i.test(u) ? u : 'http://' + u, '_blank'); } }, 'Open in a new tab')),
-    h('div', { class: 'hint' }, 'Good for ProPresenter stage displays, Planning Center Live, OBS or vMix web controls, a projector’s web page or a weather radar. Some websites refuse to be shown inside other pages — if it stays blank, that site doesn’t allow it.'),
+    h('div', { class: 'hint' }, 'Good for ProPresenter stage displays, Planning Center Live, OBS or vMix web controls, a projector’s web page or a weather radar. Some websites refuse to be shown inside other pages — if it stays blank, that site doesn’t allow it. Sites behind a “verify you’re human” check often loop inside a page on an iPad, because Safari hides their cookies from embedded pages: turn on the open button below and use the site in its own tab instead.'),
     slider(w, 'web.zoom', 'Zoom', 0.25, 2, 0.05, 1, '×'),
     check(w, 'web.interactive', 'Allow touching / clicking inside the page (Operate mode)', { defTrue: true }),
     check(w, 'web.showReload', 'Show a reload button in the corner', { defTrue: true }),
+    check(w, 'web.showOpen', 'Show a button that opens the page in its own tab'),
     field('Reload automatically every (seconds; 0 = never)', number(w, 'web.refresh', { min: 0, max: 86400, placeholder: '0' })));
 }
 

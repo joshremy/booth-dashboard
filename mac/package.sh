@@ -38,10 +38,13 @@ zsh mac/build.sh "$APP"
 say "Building the NDI helper"
 zsh ndi/build.sh
 cp bin/ndi-bridge "$APP/Contents/MacOS/ndi-bridge"
+say "Building the auto tracking helper"
+zsh vision/build.sh
+cp bin/person-detect "$APP/Contents/MacOS/person-detect"
 
 # 3. The server and the web app
 say "Copying the server"
-cp server.js live.js ndi.js satellite.js companion-catalog.js updater.js package.json "$APP/Contents/Resources/app/"
+cp server.js live.js ndi.js tracker.js satellite.js companion-catalog.js updater.js package.json "$APP/Contents/Resources/app/"
 node -e 'const [f, v] = process.argv.slice(1); const p = require(f); p.version = v; require("fs").writeFileSync(f, JSON.stringify(p, null, 2) + "\n")' "$APP/Contents/Resources/app/package.json" "$VERSION"
 cp -R public "$APP/Contents/Resources/app/public"
 cp LICENSE NOTICE.md "$APP/Contents/Resources/"
@@ -74,6 +77,7 @@ cp "$CACHE/node-v$NODE_VERSION-darwin-arm64/LICENSE" "$APP/Contents/Resources/No
 say "Signing (ad-hoc)"
 xattr -cr "$APP"
 codesign --force --sign - "$APP/Contents/MacOS/ndi-bridge"
+codesign --force --sign - "$APP/Contents/MacOS/person-detect"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 

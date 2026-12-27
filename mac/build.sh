@@ -4,6 +4,8 @@
 cd "$(dirname "$0")"
 setopt null_glob
 APP="${1:-../Booth Dashboard.app}"
+# the source version also needs the auto tracking helper (mac/package.sh builds its own copy)
+[ -z "$1" ] && { zsh ../vision/build.sh || echo "(Auto tracking won't work until the helper builds.)"; }
 mkdir -p "$APP/Contents/MacOS"
 OUT="$APP/Contents/MacOS/BoothDashboard"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/booth-dashboard-build.XXXXXX")" || { echo "Could not make a temporary folder"; exit 1; }

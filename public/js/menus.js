@@ -138,7 +138,7 @@ function canvasMenu(e) {
   contextMenu(e.clientX, e.clientY, [
     { label: n > 1 ? `Paste ${n} widgets here` : 'Paste here', icon: 'content_paste', shortcut: K('V'), disabled: !n, onClick: () => paste(0, at) },
     { label: 'Add widget here', icon: 'add_box', submenu: [
-      ...Object.keys(TYPES).filter((t) => !['joystick', 'zoom', 'status', 'checklist', 'label', 'panel', 'image'].includes(t)).map((t) => ({ label: TYPES[t], icon: WIDGET_ICONS[t], onClick: () => { addWidget(t, at); showProperties(); } })),
+      ...Object.keys(TYPES).filter((t) => !['joystick', 'zoom', 'status', 'checklist', 'label', 'panel', 'image', 'track', 'trackbtns'].includes(t)).map((t) => ({ label: TYPES[t], icon: WIDGET_ICONS[t], onClick: () => { addWidget(t, at); showProperties(); } })),
       '-',
       { label: 'Tools', icon: 'handyman', submenu: toolMenu((c) => { const w = addCameraTool(c.key, at); showProperties(); if (c.key === 'image') chooseImage(w); }) },
       { label: 'Camera controls', icon: 'control_camera', submenu: CAMERA_TOOLS.map((c) => ({ label: c.label, icon: c.icon, onClick: () => { addCameraTool(c.key, at); showProperties(); } })) },

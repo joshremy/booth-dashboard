@@ -10,7 +10,7 @@ It runs on a Mac with Node.js and has no other dependencies.
 
 ## What it does
 
-- **Design touch control pages** in a browser-based editor: buttons, faders, dials, switches, meters, text, images, status boards, checklists, webpages, NDI video and PTZ camera controls, with several visual styles.
+- **Design touch control pages** in a browser-based editor: buttons, faders, dials, switches, meters, text, images, status boards, checklists, webpages, NDI video, PTZ camera controls and PTZ auto tracking, with several visual styles.
 - **Control Companion from them:** buttons press Companion buttons (by page / row / column), faders and dials write Companion variables, and widgets can show Companion's live button pictures, feedbacks and variables.
 - **Use any iPad or browser on the network as a remote:** open the dashboard's address, add it to the Home Screen, and it runs full-screen like an app. Every screen stays in sync.
 - **Manage the screens** from the editor: see what each one shows, send them to a page, lock them with a PIN, dim them when nobody is using them, and limit what operators can change.
@@ -18,7 +18,7 @@ It runs on a Mac with Node.js and has no other dependencies.
 
 ## Contents
 
-[Downloading](#downloading-a-release) · [Updating](#updating) · [Installing from source](#installing-from-a-fresh-copy) · [Starting it](#starting-it) · [Connecting it to Companion](#connecting-it-to-companion) · [Using it on an iPad](#using-it-on-an-ipad) · [Widgets](#widgets) · [Screens](#screens) · [Screen lock](#screen-lock) · [Automation](#automation) · [Controlling it from Companion](#controlling-booth-dashboard-from-companion) · [Known limitations](#known-limitations) · [License](#license)
+[Downloading](#downloading-a-release) · [Updating](#updating) · [Installing from source](#installing-from-a-fresh-copy) · [Starting it](#starting-it) · [Connecting it to Companion](#connecting-it-to-companion) · [Using it on an iPad](#using-it-on-an-ipad) · [Widgets](#widgets) · [Auto tracking](#ptz-auto-tracking) · [Screens](#screens) · [Screen lock](#screen-lock) · [Automation](#automation) · [Controlling it from Companion](#controlling-booth-dashboard-from-companion) · [Known limitations](#known-limitations) · [License](#license)
 
 ---
 
@@ -82,7 +82,7 @@ From version 1.1.0 on, Booth Dashboard updates itself. (Going from 1.0.0 to 1.1.
 - **Optional:** the free NDI runtime (NDI Tools or the NDI SDK) for NDI video and NDI PTZ cameras.
 
 1. **Get the code:** `git clone <this repository's address>`, then `cd` into the folder.
-2. **Build the menu bar app:** `zsh mac/build.sh`. This puts the program inside `Booth Dashboard.app` (it isn't kept in git).
+2. **Build the menu bar app:** `zsh mac/build.sh`. This puts the program inside `Booth Dashboard.app` (it isn't kept in git), and also builds the auto tracking helper, `bin/person-detect` (`zsh vision/build.sh` rebuilds just that).
 3. **Build the NDI helper** (only for NDI video widgets): `zsh ndi/build.sh`. This makes `bin/ndi-bridge`. Viewers also need the free NDI runtime from ndi.video on the dashboard computer.
 4. **Start it:** double-click `Booth Dashboard.app`, or run `node server.js` in the folder (add `--open` to open the editor; press Ctrl+C to stop it). The editor is at `http://localhost:8080`.
 5. **Set it up:** the first run creates a `data` folder with blank settings and an empty dashboard. Open **Settings** to point it at Companion (**Companion**) and to set a lock PIN and edit PIN (**PINs**). Nothing in `data` is ever committed (it's in `.gitignore`); `settings.example.json` shows what its settings file holds.
@@ -222,15 +222,16 @@ To reuse a page you've built, click an empty spot on its canvas and choose **Sav
 | *Fader & dial step buttons* | Optional pair of buttons (top, bottom, left or right; ▲▼, −+, ‹› or ⟲⟳ icons). ▲▼ and −+ stack on top of each other; ⟲⟳ and ‹› sit side by side on the top or bottom. Each press nudges the control's own value (default), or rotates a Companion button one step. Hold to keep stepping. |
 | **Switch** | A two-sided switch (ON / OFF, or your own names like SAFE / LIVE), left ↔ right or down ↕ up. **Which side it shows comes from a Companion variable**: pick the variable and the value that means ON (blank = any “true” value), and it follows the real state even when something else changes it. Tapping flips it straight away and runs that side's own list of actions (**When switched ON** / **When switched OFF**, the same action types as a Button); the variable then confirms the new side, or it settles back after 3 seconds if the variable never changes. Without a variable, each screen just remembers its last position. It can ask “Are you sure?” first; sliding your finger off before lifting cancels. Every skin gives it its own look and animation: Simple slides, **Analog** is a chrome bat-handle toggle that snaps over and lights a lamp, **Neon** glides with a light trail and flashes a ring of light, **Studio Light** glides and the knob stretches under your finger, and **Liquid Glass** is a glass pill that springs across with a jelly wobble and turns into a clear lens while pressed. |
 | **Text** | Shows any text and live variables, for example a clock with `$(internal:time_hms)`. |
-| **Meter** | A bar graph driven by a variable, with warning and peak colors. Its **Refresh rate** slider sets how often that variable is read (30 ms–1 s), separately from the global rate in **Settings → Companion**. |
+| **Meter** | A bar graph driven by a variable, with warning and peak colors. New meters (and channel strip meters) run from **-99** to 100; change Min and Max in the Function tab. Its **Refresh rate** slider sets how often that variable is read (30 ms–1 s), separately from the global rate in **Settings → Companion**. |
 | **Panel** (Tools ▾) | A background box with a title, for grouping controls. |
 | **Image** (Tools ▾) | A picture or logo: upload a file or paste a web address. Fit / fill / stretch, size, position, rotation and opacity, an optional caption, and the usual shape, border and shadow. Choosing Image from the Tools menu opens the file picker straight away. |
 | **PTZ Joystick** | Drag to pan and tilt a PTZ camera; it springs back to center (and the camera stops) when you let go. Settings: top speed, dead zone, fine-control curve, and invert. Choosing **Pan only** or **Tilt only** turns it into a horizontal or vertical slot. See **PTZ camera control** below. |
+| **Auto Tracking** (Camera ▾) | A PTZ camera follows a person on its own. Shows the camera's picture with everyone it sees outlined: tap a person to follow them, or press **Track** for whoever is nearest the middle. **Close / Waist / Full** reframe the shot, **Stop** ends it. The **Auto Tracking Buttons** version has the same buttons and status line with no picture. See **PTZ auto tracking** below. |
 | **Zoom / Focus Rocker** | A spring-back rocker: push toward T to zoom in or W to zoom out (or Near/Far for focus). The further you push, the faster it goes. |
 | **Channel Strip** (toolbar: Strip) | A console-style channel: a name strip with a colour, an **ON** button (green while the channel is on; can be switched to a **MUTE** button that lights while muted) and a **Solo** button, a fader (set up exactly like a Fader, defaulting to a dB console scale) and a level meter. Mute/Solo press a Companion button (or toggle a variable) and light up from a **Companion feedback** or a variable. Feedbacks (like a Yamaha DM7 “channel on” state that has no variable) are read from the live look of a Companion button that has the feedback: on when it's lit, when it's a particular colour (tap “Use its colour now” while it's on), when it isn't its “off” colour, or when its text contains a word. A live preview shows the button and whether it counts as on right now. A muted channel's fader dims. On the **Appearance** tab you can style the name box (channel colour as a top, bottom or side bar or a full fill; size; shape; outline; text; a background image) and the Mute/Solo buttons (text, size, shape, on/off colours, stacked or side by side, above or below the fader). Step buttons work too. |
 | **Status Board** (Tools ▾) | Green, amber or red lights for your gear: **ping** a device or check a port, test a **Companion variable** (e.g. `internal:instance_errors` = 0), show a **Companion connection's** own status (or tap **＋ All Companion connections** for one light per connection), follow a **Companion feedback** through a button's look, or check that Companion is reachable. The title shows "All good" or how many problems there are. Tiles or a list; tile **width**, **height**, number of **columns**, stretch-to-fill and spacing are adjustable (Function tab → Layout). |
 | **Checklist / Notes** (Tools ▾) | A shared pre-service checklist: tap to tick, and every screen sees the same ticks. ↺ unticks everything, or it can untick itself every day or every week (e.g. Sunday 6:00). In **Notes** mode it's a shared notepad anyone can type in during Operate mode. |
-| **Webpage** (toolbar) | Shows a web page inside the dashboard: a ProPresenter stage display, Planning Center Live, OBS/vMix web controls, a projector's page. Zoom, auto-reload and a reload button. Some websites don't allow being shown inside another page. |
+| **Webpage** (toolbar) | Shows a web page inside the dashboard: a ProPresenter stage display, Planning Center Live, OBS/vMix web controls, a projector's page. Zoom, auto-reload, a reload button and an optional button that opens the page in its own tab. Some websites don't allow being shown inside another page, and sites behind a “verify you're human” check can keep asking inside a page on an iPad (Safari hides their cookies from embedded pages): use the open button for those. |
 | **NDI Video** | A live NDI video monitor: pick a source, choose a quality (Low / Medium / High), fit or fill, and an optional name overlay. It can also have tap actions (e.g. cut this camera to program) and a tally border driven by a Companion button's feedback. See **NDI video** below. |
 
 **The Properties panel** has four tabs (sections fold open and closed, **Expand all / Collapse all** at the top of each tab; tap ⓘ for more about a setting):
@@ -406,6 +407,30 @@ You can combine them with other actions, e.g. recall a preset and press a Compan
 
 **Safety:** the camera stops the moment a finger lifts. The dashboard computer also stops the camera within about a second if an iPad loses Wi-Fi or closes mid-move.
 
+## PTZ auto tracking
+
+A camera can follow one person around the stage by itself. Add it from **Camera ▾ → Auto tracking**:
+- **Auto tracking (video + controls):** the camera's picture with everyone it can see outlined, plus **Track / Stop** and **Close / Waist / Full**. Tap a person on the picture to follow them; the one being followed has a green outline.
+- **Auto tracking buttons:** the same buttons and status line without the picture. Track follows whoever is nearest the middle of the shot.
+
+Both can control the same camera at once (for example the picture on one iPad and the buttons on another).
+
+**Setting it up** (Properties → Function → Auto tracking):
+1. **Camera control:** **Canon (HTTP)** for Canon PTZs such as the CR-N series (no login needed), or **VISCA over IP** (UDP 52381: Sony, BirdDog, Panasonic, newer PTZOptics) or **VISCA over TCP** (5678: PTZOptics and most budget cameras).
+2. **Camera address** (and port, if it isn't the usual one).
+3. **Picture to track from:** the camera's NDI picture, or for a Canon, its own preview picture (no NDI needed). VISCA cameras need their NDI picture.
+4. Optional: the **shot to start with** (keep the current framing, Close, Waist or Full), **follow speed** (0.5 to 2), whether it **tilts**, and whether it **zooms** gently to keep the person the same size.
+
+**How it frames people:** like a broadcast camera operator. It works out whether the shot is shoulders up, waist up or full length, keeps the eyes near the upper third line, leaves room ahead of someone walking, lets them move a little before the camera follows, and eases into and out of every move. It keeps to the same person by where they were and what they look like (clothes, build, colouring), so it stays with them when two people cross, and waits for them if they're hidden for a moment. Canon cameras report their real angle and zoom, so tracking moves in real angles and keeps up even zoomed in.
+
+**What stops it:** **Stop**, or moving the same camera with an NDI joystick or recalling a preset on it over NDI. Zooming it over NDI keeps tracking going and holds the new size. If the picture stops coming in, the camera stops too, and quitting Booth Dashboard stops any camera it is moving.
+
+**Good to know:**
+- People are found on the dashboard computer with Apple's Vision framework, by a small helper built with the app (`vision/person-detect.swift`). It isn't face recognition and stores nothing.
+- The picture runs slightly behind real time, so tracking suits someone walking the stage, not running.
+- A Canon lets one controller move it at a time. If Companion or the camera's web page has control, the widget says **Waiting for control of the camera** until it's free.
+- The tracking is adapted from [Churchfront Video](https://github.com/Churchfront/churchfront-video) (Apache License 2.0); see `NOTICE.md`.
+
 ## Page transitions
 
 Each page can have its own transition, played when a screen in Operate mode switches **to** that page (tabs, subpages, the ☰ menu, “Go to page” buttons and Automation). Set it in the page's Properties (click an empty spot on the canvas) under **Page transition**:
@@ -530,7 +555,7 @@ Screens are named in Booth Dashboard's **Screens** panel. If an edit PIN is set 
 - **The data folder** is `~/Library/Application Support/Booth Dashboard` for the downloaded app, or the `data` folder inside the project for the source version (the paths below are inside it; **Show Data Folder** in the menu bar menu opens it).
 - Your dashboard is saved automatically to `data/dashboard.json`. Rolling backups go in `data/backups/`. Live checklist and notes state is kept in `data/shared.json`, so it survives a restart. You can also **Export / Import** the dashboard from **Settings → Network & backup** (importing asks before it replaces anything).
 - **Your local data stays on this computer.** Everything Booth Dashboard saves goes in the `data` folder: your dashboard and its backups, the screen names, the log, and the settings, including the **lock PIN** and **edit PIN**. The folder is listed in `.gitignore`, so it's never committed or published. Booth Dashboard creates it with blank settings the first time it runs; `settings.example.json` shows what `data/settings.json` holds. Set the PINs in **Settings → PINs**; they're only ever stored in `data/settings.json`.
-- **Building from source** (see **Installing from a fresh copy**): the built programs aren't kept in git either. Run `mac/build.sh` to build the menu bar app inside `Booth Dashboard.app`, `ndi/build.sh` to build `bin/ndi-bridge` (NDI video), and in `companion-module`, `npm install` then `npm run package` to build the Companion module.
+- **Building from source** (see **Installing from a fresh copy**): the built programs aren't kept in git either. Run `mac/build.sh` to build the menu bar app inside `Booth Dashboard.app` (and `bin/person-detect` for auto tracking), `ndi/build.sh` to build `bin/ndi-bridge` (NDI video), and in `companion-module`, `npm install` then `npm run package` to build the Companion module.
 
 ## Known limitations
 
@@ -540,7 +565,8 @@ Screens are named in Booth Dashboard's **Screens** panel. If an edit PIN is set 
 - **The full Companion variable list** is read from the same connection Companion's own web page uses, which isn't a public API and may change between Companion versions. Adding variables by name always works.
 - **Live button pictures need Companion's Satellite API** with subscriptions allowed; without it, buttons still work but show your own design only.
 - **NDI video is for confidence monitoring:** it's compressed and runs a little behind the program feed. It needs the NDI runtime on the dashboard computer.
-- **Webpage widgets:** some websites refuse to be shown inside another page.
+- **Webpage widgets:** some websites refuse to be shown inside another page, and “verify you're human” checks may loop inside a page on an iPad.
+- **Auto tracking** needs a Mac (it uses Apple's Vision framework) and has been tested against Canon's control protocol and simulated cameras; tune the follow speed for your room.
 - **Liquid Glass and similar effects** depend on the browser; Safari doesn't report the Reduce Transparency setting, so the glass can't follow it.
 - **Tested on one setup:** a Mac running Companion, with iPads in Safari as the screens. Other browsers and setups should work but have had less testing.
 

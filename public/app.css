@@ -680,6 +680,9 @@ body.mode-edit .w-web iframe { pointer-events: none !important; }
 .web-empty .material-icons { font-size: 42px; }
 .web-reload { position: absolute; right: 8px; top: 8px; width: 34px; height: 34px; border-radius: 50%; background: rgba(15,23,42,.75); color: #fff; display: flex; align-items: center; justify-content: center; z-index: 3; box-shadow: 0 2px 8px #0008; }
 .web-reload .material-icons { font-size: 20px; }
+.web-open { position: absolute; right: 8px; top: 8px; width: 34px; height: 34px; border-radius: 50%; background: rgba(15,23,42,.75); color: #fff; display: flex; align-items: center; justify-content: center; z-index: 3; box-shadow: 0 2px 8px #0008; }
+.web-open.web-open-2 { right: 50px; }
+.web-open .material-icons { font-size: 19px; }
 
 /* ===================== Properties: list editors ===================== */
 .item-list { display: flex; flex-direction: column; gap: 8px; }
@@ -2472,3 +2475,34 @@ button.linkish:hover { color: #bfdbfe; }
 .upd-title .material-icons { font-size: 26px; color: #93c5fd; }
 .upd-progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .upd-foot { align-items: center; }
+
+/* ---------------------------------------------------------------- auto tracking widgets (track.js) */
+.trk { position: absolute; inset: 0; display: flex; flex-direction: column; gap: .5em; padding: .55em; box-sizing: border-box; }
+.trk-video { position: relative; flex: 1; min-height: 0; border-radius: 9px; overflow: hidden; background: #000; touch-action: none; }
+.trk-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.trk-boxes { position: absolute; pointer-events: none; }
+.trk-outlines { position: absolute; inset: 0; }
+.trk-box { position: absolute; border: 1.5px dashed rgba(255,255,255,.75); border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.trk-box.faint { border-color: rgba(255,255,255,.4); }
+.trk-box.target { border: 3px solid var(--trk-accent, #22c55e); box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 0 14px color-mix(in srgb, var(--trk-accent, #22c55e) 55%, transparent); }
+.trk-box.target span { position: absolute; left: -3px; top: -1.7em; background: var(--trk-accent, #22c55e); color: #04120a; font-size: .78em; font-weight: 800; padding: .12em .5em; border-radius: 5px 5px 5px 0; white-space: nowrap; }
+.trk-tap { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 3px solid var(--trk-accent, #22c55e); animation: trk-tap .6s ease-out forwards; }
+@keyframes trk-tap { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+.trk-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 86%; text-align: center; color: #cbd5e1; font-size: .9em; font-weight: 600; background: rgba(15,23,42,.7); padding: .45em .8em; border-radius: 8px; }
+.trk-label { position: absolute; left: 8px; bottom: 8px; background: rgba(0,0,0,.55); padding: .15em .5em; border-radius: 6px; font-weight: 700; font-size: .9em; }
+.trk-title { font-weight: 700; opacity: .9; padding: 0 .15em; }
+.trk-bar { display: flex; gap: .5em; align-items: stretch; flex: 0 0 auto; height: 3em; }
+.trk-novideo .trk-bar { flex: 1; height: auto; min-height: 2.6em; }
+.trk-bar button { font: inherit; font-weight: 700; color: inherit; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.07); border-radius: 10px; cursor: pointer; transition: background .15s, transform .1s; display: flex; align-items: center; justify-content: center; gap: .35em; padding: 0 .7em; -webkit-tap-highlight-color: transparent; }
+.trk-bar button.pressed { transform: scale(.95); }
+.trk-go { flex: 1.25; }
+.trk-go .material-icons { font-size: 1.45em; }
+.trk-go.on { background: color-mix(in srgb, var(--trk-accent, #22c55e) 28%, transparent); border-color: var(--trk-accent, #22c55e); }
+.trk-sizes { flex: 2; display: flex; gap: .35em; }
+.trk-sizes button { flex: 1; padding: 0 .3em; }
+.trk-sizes button.on { background: var(--trk-accent, #22c55e); border-color: var(--trk-accent, #22c55e); color: #04120a; }
+.trk-status { flex: 0 0 auto; font-size: .85em; font-weight: 600; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 .2em; }
+.trk-status.ok { color: var(--trk-accent, #22c55e); opacity: 1; }
+.trk-status.warn { color: #fbbf24; opacity: 1; }
+body.mode-edit .trk-bar button, body.mode-edit .trk-video { cursor: default; }
+.trk-img:not([src]) { visibility: hidden; }

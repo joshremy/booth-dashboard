@@ -1,0 +1,200 @@
+// Auto tracking widgets (the tracking itself runs on the dashboard computer, see tracker.js):
+// - "track":     the camera's picture with everyone it can see outlined, plus Track / Stop and
+//                Close / Waist / Full. Tap a person on the picture to follow them.
+// - "trackbtns": the same buttons and status line, with no picture.
+import { toast } from './state.js';
+import { onTrack, setTrackWatch, trackSend } from './ndi.js';
+
+const SHORT = { shoulders: 'Close', waist: 'Waist', full: 'Full' };
+const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const idToKey = new Map(); // our id for a camera's settings -> the dashboard computer's key for that camera
+const statuses = new Map(); // camera key -> latest state
+const urls = new Map(); // camera key -> object URL of the latest picture
+let container = null;
+
+/** The camera settings a tracking widget sends to the dashboard computer. */
+export function camOf(w) {
+  const t = w.track || {};
+  return { proto: t.proto || 'canon', host: String(t.host || '').trim(), port: t.port || '', video: t.video || 'auto', ndi: t.ndi || '' };
+}
+const idOf = (cam) => JSON.stringify([cam.proto, cam.host, String(cam.port), cam.video, cam.ndi]);
+const keyOf = (el) => el._trackId && idToKey.get(el._trackId);
+/** Latest state for a widget's camera (the inspector shows it). */
+export function trackStatusOf(w) {
+  const k = idToKey.get(idOf(camOf(w)));
+  return k ? statuses.get(k) : null;
+}
+
+onTrack((m) => {
+  if (m.type === 'track-keys') {
+    idToKey.clear();
+    for (const [id, k] of Object.entries(m.map || {})) idToKey.set(id, k);
+    for (const el of allEls()) { const u = urls.get(keyOf(el)); if (u) showFrame(el, u); update(el); }
+  } else if (m.type === 'track-status') {
+    statuses.set(m.cam, m);
+    for (const el of elsFor(m.cam)) update(el);
+  }
+}, (key, blob) => {
+  const url = URL.createObjectURL(blob);
+  const old = urls.get(key);
+  urls.set(key, url);
+  for (const el of elsFor(key)) showFrame(el, url);
+  if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+});
+
+const allEls = () => (container ? [...container.querySelectorAll('.w-track, .w-trackbtns')] : []);
+const elsFor = (key) => allEls().filter((el) => keyOf(el) === key);
+
+/** Call after the canvas is (re)rendered: watch exactly the cameras on screen. */
+export function syncTrack(canvasEl) {
+  container = canvasEl;
+  const list = new Map();
+  for (const el of allEls()) {
+    const cam = camOf(el._w);
+    const id = idOf(cam);
+    el._trackId = id;
+    if (!cam.host && !cam.ndi) continue;
+    const frames = el._w.type === 'track' || !!list.get(id)?.frames;
+    list.set(id, { id, ...cam, frames });
+  }
+  setTrackWatch([...list.values()]);
+}
+
+// ---------------------------------------------------------------- painting
+export function paintTrack(el, face, e, st) {
+  const w = el._w, t = w.track || {};
+  const video = w.type === 'track';
+  const accent = st.fill || '#22c55e';
+  const sizes = t.showSizes !== false;
+  const label = e.label && t.showLabel !== false ? esc(e.label) : '';
+  face.innerHTML = `<div class="trk${video ? '' : ' trk-novideo'}" style="font-size:${num(st.fontSize, 14)}px;--trk-accent:${accent}">
+    ${video
+      ? `<div class="trk-video"><img class="trk-img" alt=""><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div>${label ? `<div class="trk-label">${label}</div>` : ''}</div>`
+      : label ? `<div class="trk-title">${label}</div>` : ''}
+    <div class="trk-bar">
+      <button class="trk-go" type="button"><span class="material-icons">center_focus_weak</span><span class="trk-go-t">Track</span></button>
+      ${sizes ? `<div class="trk-sizes">${Object.keys(SHORT).map((k) => `<button type="button" data-size="${k}">${SHORT[k]}</button>`).join('')}</div>` : ''}
+    </div>
+    <div class="trk-status"></div>
+  </div>`;
+  el._trackId = idOf(camOf(w));
+  const img = face.querySelector('.trk-img');
+  if (img) img.addEventListener('load', () => drawBoxes(el));
+  const url = urls.get(keyOf(el));
+  if (url) showFrame(el, url);
+  update(el);
+}
+
+function showFrame(el, url) {
+  const img = el.querySelector('.trk-img');
+  if (img && img.src !== url) img.src = url;
+}
+
+function update(el) {
+  const go = el.querySelector('.trk-go');
+  if (!go) return;
+  const w = el._w, cam = camOf(w);
+  const s = statuses.get(keyOf(el));
+  const tracking = !!s?.tracking;
+  go.classList.toggle('on', tracking);
+  go.querySelector('.material-icons').textContent = tracking ? 'stop_circle' : 'center_focus_weak';
+  go.querySelector('.trk-go-t').textContent = tracking ? 'Stop' : 'Track';
+  for (const b of el.querySelectorAll('.trk-sizes button')) b.classList.toggle('on', tracking && s.size === b.dataset.size);
+
+  let text, warn = false;
+  if (!cam.host && !cam.ndi) { text = 'Set the camera in the Function tab'; warn = true; }
+  else if (!s) text = 'Connecting…';
+  else if (s.helper === false) { text = 'The tracking helper is missing — rebuild the app'; warn = true; }
+  else {
+    text = s.text || (tracking ? '' : w.type === 'track' ? 'Tap a person to follow them, or press Track' : 'Ready');
+    warn = (tracking && s.phase !== 'following') || (s.camera && s.camera.ok === false) || (!tracking && !!s.text && s.text !== 'Stopped.');
+  }
+  const st = el.querySelector('.trk-status');
+  st.textContent = text;
+  st.classList.toggle('warn', warn);
+  st.classList.toggle('ok', tracking && !warn);
+
+  const msg = el.querySelector('.trk-msg');
+  if (msg) {
+    const v = s?.video;
+    const m = !cam.host && !cam.ndi ? 'No camera set yet' : !v ? 'Connecting…' : v.status === 'live' ? '' : v.detail || (v.status === 'off' ? 'Starting the picture…' : 'No picture');
+    msg.textContent = m;
+    msg.style.display = m ? '' : 'none';
+  }
+  drawBoxes(el);
+}
+
+/** Outlines everyone tracking can see; the person being followed in the accent colour. */
+function drawBoxes(el) {
+  const layer = el.querySelector('.trk-boxes');
+  const img = el.querySelector('.trk-img');
+  const vid = el.querySelector('.trk-video');
+  if (!layer || !img || !vid) return;
+  const cw = vid.offsetWidth, ch = vid.offsetHeight;
+  const iw = img.naturalWidth, ih = img.naturalHeight;
+  if (!cw || !ch || !iw || !ih) { layer.style.display = 'none'; return; }
+  const k = Math.min(cw / iw, ch / ih);
+  const dw = iw * k, dh = ih * k;
+  Object.assign(layer.style, { display: '', left: (cw - dw) / 2 + 'px', top: (ch - dh) / 2 + 'px', width: dw + 'px', height: dh + 'px' });
+  const s = statuses.get(keyOf(el));
+  const rect = (b) => `left:${b[0] * 100}%;top:${b[1] * 100}%;width:${b[2] * 100}%;height:${b[3] * 100}%`;
+  const overlap = (a, b) => {
+    const x = Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]));
+    const y = Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
+    return (x * y) / Math.min(a[2] * a[3] || 1, b[2] * b[3] || 1);
+  };
+  let html = '';
+  const target = s?.target;
+  for (const p of s?.people || []) {
+    if (target && overlap(p.b, target) > 0.6) continue;
+    html += `<div class="trk-box${p.o ? ' faint' : ''}" style="${rect(p.b)}"></div>`;
+  }
+  if (target) html += `<div class="trk-box target" style="${rect(target)}"><span>${s.size ? SHORT[s.size] : 'Following'}</span></div>`;
+  const out = layer.firstChild;
+  if (out._html !== html) { out.innerHTML = html; out._html = html; }
+}
+
+// ---------------------------------------------------------------- Operate mode
+function send(m) {
+  if (!trackSend(m)) toast('Not connected to the dashboard computer', 'error');
+}
+
+export function trackDown(el, ev) {
+  const w = el._w, t = w.track || {};
+  const cam = camOf(w);
+  const s = statuses.get(keyOf(el));
+  const opts = { speed: num(t.speed, 1), tilt: t.tilt !== false, zoom: t.zoom !== false };
+  const start = (extra = {}) => {
+    if (!cam.host) return toast('Set the camera’s address in this widget’s Function tab first', 'error');
+    send({ cmd: 'start', cam, ...opts, size: t.shot && t.shot !== 'auto' ? t.shot : null, ...extra });
+  };
+  const btn = ev.target.closest('.trk-go, .trk-sizes button');
+  if (btn) {
+    ev.preventDefault();
+    btn.classList.add('pressed');
+    setTimeout(() => btn.classList.remove('pressed'), 160);
+    if (btn.classList.contains('trk-go')) { if (s?.tracking) send({ cmd: 'stop', cam }); else start(); }
+    else if (s?.tracking) send({ cmd: 'size', cam, size: btn.dataset.size, ...opts });
+    else start({ size: btn.dataset.size });
+    return;
+  }
+  // tap on the picture: follow the person there (or the one nearest it)
+  if (!ev.target.closest('.trk-video')) return;
+  const layer = el.querySelector('.trk-boxes');
+  const r = layer && layer.style.display !== 'none' ? layer.getBoundingClientRect() : null;
+  if (!r || !r.width) return;
+  const p = { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height };
+  if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
+  ev.preventDefault();
+  const ring = document.createElement('div');
+  ring.className = 'trk-tap';
+  ring.style.cssText = `left:${p.x * 100}%;top:${p.y * 100}%`;
+  layer.append(ring);
+  setTimeout(() => ring.remove(), 600);
+  start({ point: p });
+}
+
+// keep outlines lined up when the window or canvas changes size
+window.addEventListener('resize', () => { for (const el of allEls()) drawBoxes(el); });

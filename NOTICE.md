@@ -5,6 +5,13 @@ Copyright (c) 2026 North Coast Church. Licensed under the MIT License (see `LICE
 
 Booth Dashboard includes or depends on the following third-party work. Their own licenses apply to them.
 
+## Auto tracking (from Churchfront Video)
+
+- Files: `tracker.js` and `vision/person-detect.swift` are adapted from Churchfront Video's auto tracking (`Sources/CueVideo/Tracker.swift`, `Sources/CueVideo/Identity.swift`, `Sources/CueATEM/PTZ.swift`), changed to run in Node.js and as a separate helper.
+- License: Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+- Source: https://github.com/Churchfront/churchfront-video
+- Churchfront Video, Copyright 2026 Churchfront LLC. "Churchfront" is a registered trademark of Churchfront LLC; Booth Dashboard isn't affiliated with or endorsed by Churchfront. Canon and PTZOptics are trademarks of their owners.
+
 ## Material Icons (Google)
 
 - Files: `public/fonts/MaterialIcons-Regular.woff2`, and the icon names in `public/js/material-icons.js`

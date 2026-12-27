@@ -293,7 +293,7 @@ export function templatePreview(id) {
 
 /** A tiny SVG sketch of any list of widgets (used for templates and saved presets). */
 export function widgetsPreview(list, W = 1180, H = 820, bgColor = '#0b0e13') {
-  const fill = { button: '#3b4a66', fader: '#1f2937', dial: '#1f2937', label: 'transparent', meter: '#14532d', panel: '#141b26', ndi: '#000', joystick: '#1f2937', zoom: '#1f2937', strip: '#1f2937', status: '#13261d', checklist: '#172033', web: '#0f172a' };
+  const fill = { button: '#3b4a66', fader: '#1f2937', dial: '#1f2937', label: 'transparent', meter: '#14532d', panel: '#141b26', ndi: '#000', joystick: '#1f2937', zoom: '#1f2937', strip: '#1f2937', status: '#13261d', checklist: '#172033', web: '#0f172a', track: '#0b0e13', trackbtns: '#1f2937' };
   const k = Math.max(W, H) / 1180;
   const rects = [...list].sort((a, b) => (a.z || 0) - (b.z || 0)).filter((w) => !w.hidden).map((w) => {
     const round = w.type === 'joystick' || w.style?.shape === 'circle' || w.style?.shape === 'pill';

@@ -3,11 +3,12 @@ import { S, effective, varValue, resolveTemplate, sendAction, setLocalValue, set
 import { confirmDialog, choiceDialog } from './ui.js';
 import { restoreNdi, requestFor, cycleOverlay } from './ndi.js';
 import { paintJoystick, paintRocker, ptzDown, ptzHoldStart, ptzOneShot } from './ptz.js';
+import { paintTrack, trackDown } from './track.js';
 import { liquidSupported, setLiquid } from './liquid.js';
 import { runLockAction } from './lock.js';
 
 /** One consistent icon (Google Material Icons) per widget type — used in the toolbar, Layers and Properties. */
-export const WIDGET_ICONS = { button: 'smart_button', fader: 'tune', dial: 'speed', label: 'title', meter: 'equalizer', panel: 'web_asset', ndi: 'videocam', joystick: 'control_camera', zoom: 'zoom_in', strip: 'view_week', status: 'monitor_heart', checklist: 'checklist', web: 'language', image: 'image', switch: 'toggle_on' };
+export const WIDGET_ICONS = { button: 'smart_button', fader: 'tune', dial: 'speed', label: 'title', meter: 'equalizer', panel: 'web_asset', ndi: 'videocam', joystick: 'control_camera', zoom: 'zoom_in', strip: 'view_week', status: 'monitor_heart', checklist: 'checklist', web: 'language', image: 'image', switch: 'toggle_on', track: 'center_focus_weak', trackbtns: 'person_search' };
 
 export const TYPES = {
   button: 'Button',
@@ -25,6 +26,8 @@ export const TYPES = {
   checklist: 'Checklist / Notes',
   web: 'Webpage',
   image: 'Image',
+  track: 'Auto Tracking',
+  trackbtns: 'Auto Tracking Buttons',
 };
 
 /** Booth helpers, grouped under one "Tools" menu when adding widgets. */
@@ -54,6 +57,8 @@ export const CAMERA_TOOLS = [
   { key: 'tilt', label: 'Tilt-only slider', icon: 'swap_vert', type: 'joystick', tweak: (w) => Object.assign(w, { w: 96, h: 280, label: 'Tilt', ptz: { ...w.ptz, axes: 'tilt' }, style: { ...w.style, shape: 'rounded', radius: 16 } }) },
   { key: 'zoom', label: 'Zoom rocker', icon: 'zoom_in', type: 'zoom' },
   { key: 'focus', label: 'Focus rocker', icon: 'center_focus_strong', type: 'zoom', tweak: (w) => Object.assign(w, { label: 'Focus', ptz: { ...w.ptz, function: 'focus', varName: 'ptz_focus' } }) },
+  { key: 'track', label: 'Auto tracking (video + controls)', icon: 'center_focus_weak', type: 'track', group: 'Auto tracking' },
+  { key: 'trackbtns', label: 'Auto tracking buttons', icon: 'person_search', type: 'trackbtns', group: 'Auto tracking' },
 ];
 
 export const DEFAULTS = {
@@ -88,7 +93,7 @@ export const DEFAULTS = {
   meter: {
     w: 70, h: 260, label: 'Level',
     style: { shape: 'rounded', radius: 12, bg: '#151a22', fg: '#cbd5e1', fontSize: 13, bold: true, border: '#2a3242', borderWidth: 1, track: '#0b0e13', fill: '#22c55e', warn: '#f59e0b', peak: '#ef4444', font: 'system' },
-    control: { var: '', min: 0, max: 100, warnAt: 70, peakAt: 90, decimals: 0, unit: '', orientation: 'auto', showValue: true },
+    control: { var: '', min: -99, max: 100, warnAt: 70, peakAt: 90, decimals: 0, unit: '', orientation: 'auto', showValue: true },
   },
   ndi: {
     w: 480, h: 290, label: 'Camera',
@@ -113,7 +118,7 @@ export const DEFAULTS = {
     control: { orientation: 'vertical', min: -90, max: 10, step: 0.5, decimals: 1, unit: ' dB', taper: 'console', output: 'setVar', varName: 'Dashboard_Strip_1', loc: { page: 1, row: 0, col: 0 }, rotateStep: 1, feedbackVar: '', touchMode: 'relative', showValue: true, pressAfter: 'none', springBack: false, springTo: 0 },
     strip: {
       color: '#3b82f6',
-      meter: { enabled: true, var: '', min: 0, max: 100, warnAt: 70, peakAt: 90 },
+      meter: { enabled: true, var: '', min: -99, max: 100, warnAt: 70, peakAt: 90 },
       // 'on' = lit while the channel is ON (like a console's ON key); 'mute' = lit while MUTED
       mute: { enabled: true, meaning: 'on', label: 'ON', action: 'press', loc: { page: 1, row: 0, col: 0 }, stateFrom: 'button', var: '', onValue: '1', color: '#16a34a' },
       solo: { enabled: false, label: 'SOLO', action: 'press', loc: { page: 1, row: 0, col: 1 }, stateFrom: 'button', var: '', onValue: '1', color: '#eab308' },
@@ -152,6 +157,17 @@ export const DEFAULTS = {
   image: {
     w: 320, h: 200, label: '',
     style: { shape: 'rounded', radius: 12, bgNone: true, bg: '#151a22', fg: '#e2e8f0', fontSize: 14, border: '#2a3242', borderWidth: 0, shadow: false, font: 'system', imageFit: 'contain' },
+  },
+  // auto tracking: the camera settings live in `track` (tracker.js on the dashboard computer does the work)
+  track: {
+    w: 520, h: 380, label: 'Auto tracking',
+    style: { shape: 'rounded', radius: 14, bg: '#0b0e13', fg: '#e2e8f0', fontSize: 14, bold: true, border: '#2a3242', borderWidth: 1, shadow: true, font: 'system', fill: '#22c55e' },
+    track: { proto: 'canon', host: '', port: '', video: 'auto', ndi: '', shot: 'auto', speed: 1, tilt: true, zoom: true, showSizes: true, showLabel: true },
+  },
+  trackbtns: {
+    w: 380, h: 150, label: 'Auto tracking',
+    style: { shape: 'rounded', radius: 16, bg: '#151a22', bg2: '#0f131a', gradient: true, fg: '#e2e8f0', fontSize: 14, bold: true, border: '#2a3242', borderWidth: 1, shadow: true, font: 'system', fill: '#22c55e' },
+    track: { proto: 'canon', host: '', port: '', video: 'auto', ndi: '', shot: 'auto', speed: 1, tilt: true, zoom: true, showSizes: true, showLabel: true },
   },
   panel: {
     w: 400, h: 300, label: 'Cameras',
@@ -309,7 +325,7 @@ export function paint(el) {
   // Liquid Glass: the widget's body is real glass that blurs and brightens whatever is behind it.
   // A filter or fade on the whole widget would cut the glass off from what's behind, so glass draws
   // its own shadow and fades just the glass. Its rim is drawn in the border colour.
-  const glass = skin === 'glass' && !['label', 'ndi', 'web', 'image'].includes(w.type);
+  const glass = skin === 'glass' && !['label', 'ndi', 'web', 'image', 'track'].includes(w.type);
   const opacity = st.opacity != null && st.opacity !== '' ? st.opacity : '';
   el.style.opacity = glass ? '' : opacity;
   el.style.filter = st.shadow && !glass ? 'drop-shadow(0 6px 14px rgba(0,0,0,.45))' : '';
@@ -394,6 +410,10 @@ export function paint(el) {
       break;
     case 'web':
       paintWeb(el, face, e, st);
+      break;
+    case 'track':
+    case 'trackbtns':
+      paintTrack(el, face, e, st);
       break;
   }
 }
@@ -651,7 +671,7 @@ function paintMeter(el, face, e, st, img) {
   const w = el._w, c = w.control || {};
   const vert = orientationOf(w) === 'vertical';
   const v = parseFloat(varValue(c.var));
-  const min = num(c.min, 0), max = num(c.max, 100);
+  const min = num(c.min, -99), max = num(c.max, 100);
   const pct = Number.isFinite(v) && max !== min ? clamp((v - min) / (max - min), 0, 1) : 0;
   const color = Number.isFinite(v) && v >= num(c.peakAt, Infinity) ? st.peak || '#ef4444' : Number.isFinite(v) && v >= num(c.warnAt, Infinity) ? st.warn || '#f59e0b' : st.fill || '#22c55e';
   const fs = num(st.fontSize, 13);
@@ -1006,7 +1026,9 @@ function attachOperate(el) {
       else if (ev.target.closest('.strip-fader')) controlDown(el, ev);
     } else if (w.type === 'switch') switchDown(el, ev);
     else if (w.type === 'checklist') checklistDown(el, ev);
+    else if (w.type === 'track' || w.type === 'trackbtns') trackDown(el, ev);
     else if (w.type === 'web' && ev.target.closest('.web-reload')) { ev.preventDefault(); reloadWeb(el); }
+    else if (w.type === 'web' && ev.target.closest('.web-open')) { ev.preventDefault(); const u = webUrl(w); if (u) window.open(u, '_blank', 'noopener'); }
   });
 }
 
@@ -1453,7 +1475,7 @@ function paintStrip(el, face, e, st, img) {
   let meter = '';
   if (m.enabled !== false) {
     const v = parseFloat(varValue(m.var));
-    const min = num(m.min, 0), max = num(m.max, 100);
+    const min = num(m.min, -99), max = num(m.max, 100);
     const pct = Number.isFinite(v) && max !== min ? clamp((v - min) / (max - min), 0, 1) : 0;
     const color = Number.isFinite(v) && v >= num(m.peakAt, Infinity) ? st.peak || '#ef4444' : Number.isFinite(v) && v >= num(m.warnAt, Infinity) ? st.warn || '#f59e0b' : st.meterFill || '#22c55e';
     meter = `<div class="strip-meter" style="background:${st.track || '#2a3242'}"><div style="height:${pct * 100}%;background:${color}"></div></div>`;
@@ -1641,12 +1663,19 @@ function paintWeb(el, face, e, st) {
   if (old && old.dataset.src === url) {
     old.style.cssText = frameCss; // same page: don't reload it
   } else if (url) {
-    face.innerHTML = `<iframe data-src="${esc(url)}" src="${esc(url)}" style="${frameCss}" referrerpolicy="no-referrer" allow="autoplay; fullscreen" loading="lazy"></iframe>`;
+    // No referrerpolicy="no-referrer" and no lazy loading: pages with a "verify you're human" check
+    // (Cloudflare, reCAPTCHA) and YouTube embeds refuse or loop when the page doesn't say where it's
+    // shown, and a lazy frame on a page that isn't showing yet may never load.
+    face.innerHTML = `<iframe data-src="${esc(url)}" src="${esc(url)}" style="${frameCss}" allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-read; clipboard-write; storage-access" allowfullscreen></iframe>`;
   } else {
     face.innerHTML = `<div class="web-empty"><span class="material-icons">language</span><div>Set the web address in the Function tab</div></div>`;
   }
   face.querySelector('.web-reload')?.remove();
+  face.querySelector('.web-open')?.remove();
   if (url && c.showReload !== false) face.insertAdjacentHTML('beforeend', '<div class="web-reload" title="Reload"><span class="material-icons">refresh</span></div>');
+  // Some sites refuse to be shown inside another page, or keep asking "are you human?" there
+  // (the browser hides their cookies from embedded pages). This opens the page in its own tab.
+  if (url && c.showOpen) face.insertAdjacentHTML('beforeend', `<div class="web-open${c.showReload !== false ? ' web-open-2' : ''}" title="Open in its own tab"><span class="material-icons">open_in_new</span></div>`);
 }
 function reloadWeb(el) {
   const f = el.querySelector('iframe');

@@ -34,10 +34,10 @@ export function pagePreview(pageId, sw, sh, W = 300) { // W: preview width in px
   } });
   for (const w of layersTopFirst(page).reverse()) {
     if (w.hidden) continue;
-    if (w.type === 'ndi' || w.type === 'web') {
+    if (w.type === 'ndi' || w.type === 'web' || w.type === 'track') {
       // video and web pages aren't streamed into previews: a labelled stand-in instead
       layer.append(h('div', { class: 'scr-stand-in', style: { left: w.x + 'px', top: w.y + 'px', width: w.w + 'px', height: w.h + 'px', zIndex: Math.max(0, (w.z || 0) + 10) } },
-        h('span', { class: 'material-icons' }, WIDGET_ICONS[w.type]), h('span', {}, w.label || (w.type === 'ndi' ? 'Video' : 'Webpage'))));
+        h('span', { class: 'material-icons' }, WIDGET_ICONS[w.type]), h('span', {}, w.label || (w.type === 'ndi' ? 'Video' : w.type === 'track' ? 'Auto tracking' : 'Webpage'))));
       continue;
     }
     layer.append(createWidgetEl(w));

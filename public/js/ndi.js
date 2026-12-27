@@ -33,6 +33,7 @@ function connect() {
       if (m.type === 'keys') { idToKey.clear(); for (const [id, k] of Object.entries(m.map)) idToKey.set(id, k); paintAll(); }
       if (m.type === 'status') { status.set(m.key, { status: m.status, detail: m.detail }); paintAll(); }
       if (m.type === 'ptz-status') { ptzStatus.set(m.source, m.status); bus.emit('ptz'); }
+      if (m.type?.startsWith('track-')) trackHandlers.message?.(m);
       return;
     }
     const buf = ev.data;
@@ -40,6 +41,7 @@ function connect() {
     const kl = dv.getUint16(0);
     const key = new TextDecoder().decode(new Uint8Array(buf, 2, kl));
     const blob = new Blob([new Uint8Array(buf, 2 + kl)], { type: 'image/jpeg' });
+    if (key.startsWith('track:')) { trackHandlers.frame?.(key.slice(6), blob); return; }
     frameBlobs.set(key, blob);
     const url = URL.createObjectURL(blob);
     const old = urls.get(key);
@@ -55,6 +57,26 @@ function send() {
   const streams = document.visibilityState === 'hidden' ? [] : requests;
   ws.send(JSON.stringify({ type: 'subscribe', streams }));
   ws.send(JSON.stringify({ type: 'ptz-watch', sources: ptzSources }));
+  const hidden = document.visibilityState === 'hidden';
+  ws.send(JSON.stringify({ type: 'track-watch', cams: trackWatch.map((c) => (hidden ? { ...c, frames: false } : c)) }));
+}
+
+// ---------------------------------------------------------------- auto tracking (track.js)
+// Tracking widgets share this WebSocket: track.js says which cameras are on screen and handles
+// their state ("track-…" messages) and pictures (frames keyed "track:<camera>").
+const trackHandlers = { message: null, frame: null };
+let trackWatch = [];
+export function onTrack(message, frame) { trackHandlers.message = message; trackHandlers.frame = frame; }
+export function setTrackWatch(list) {
+  const changed = JSON.stringify(list) !== JSON.stringify(trackWatch);
+  trackWatch = list;
+  connect();
+  if (changed && open) ws.send(JSON.stringify({ type: 'track-watch', cams: document.visibilityState === 'hidden' ? list.map((c) => ({ ...c, frames: false })) : list }));
+}
+export function trackSend(m) {
+  connect();
+  if (open) { ws.send(JSON.stringify({ type: 'track', ...m })); return true; }
+  return false;
 }
 
 // ---------------------------------------------------------------- PTZ

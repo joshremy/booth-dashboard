@@ -943,6 +943,14 @@ const server = http.createServer(async (req, res) => {
 
 // ---------------------------------------------------------------- NDI video
 const ndi = new NDI(() => settings);
+// Quitting stops any camera auto tracking is moving, then lets the signal end the server as before.
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    const moving = ndi.tracker.tracking();
+    if (moving) ndi.tracker.stopAll('The dashboard computer stopped.');
+    setTimeout(() => { process.removeAllListeners(sig); process.kill(process.pid, sig); }, moving ? 400 : 0);
+  });
+}
 server.on('upgrade', (req, socket) => {
   if (req.url.startsWith('/ndi-ws')) ndi.handleUpgrade(req, socket);
   else socket.destroy();
