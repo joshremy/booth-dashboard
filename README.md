@@ -421,7 +421,7 @@ Both can control the same camera at once (for example the picture on one iPad an
 3. **Picture to track from:** the camera's NDI picture, or for a Canon, its own preview picture (no NDI needed). VISCA cameras need their NDI picture.
 4. Optional: the **shot to start with** (keep the current framing, Close, Waist or Full), **follow speed** (0.5 to 2), whether it **tilts**, and whether it **zooms** gently to keep the person the same size.
 
-**Shot sizes:** **Close** (shoulders up), **Waist** (waist up), **Full** (full length) and **Wide** (full length a little wider, framed lower so the eyes sit on the upper rule-of-thirds line).
+**Shot sizes:** **Close** (shoulders up), **Waist** (waist up), **Full** (full length) and **Wide** (the Full size framed lower: head on the upper rule-of-thirds line, bottom of the frame around the ankles).
 
 **How it frames people:** like a broadcast camera operator. It works out whether the shot is shoulders up, waist up or full length, keeps the eyes near the upper third line, leaves room ahead of someone walking, lets them move a little before the camera follows, and eases into and out of every move. The first framing after **Track** (or a size button) is quick; after that, zooms are slow and smooth. It keeps to the same person by where they were, their size and what they look like (clothes, build, colouring). It won't swap to someone it already saw standing nearby, so it stays with them when people cross, and waits for them if they're hidden for a moment. The outlines on the picture are smoothed so they don't jump. Canon cameras report their real angle and zoom, so tracking moves in real angles and keeps up even zoomed in.
 
