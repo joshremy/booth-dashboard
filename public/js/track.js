@@ -6,6 +6,25 @@ import { toast } from './state.js';
 import { onTrack, setTrackWatch, trackSend, cycleOverlay, refreshOverlay, overlayOf, OVERLAYS } from './ndi.js';
 
 const SHORT = { shoulders: 'Close', waist: 'Waist', full: 'Full', wide: 'Thirds' };
+// Icons drawn for these buttons (24×24, in the button's text colour).
+const svg = (body, w = 24) => `<svg class="trk-ico" viewBox="0 0 ${w} 24" width="${w / 24}em" height="1em" fill="currentColor" aria-hidden="true">${body}</svg>`;
+const FRAME = '<rect x="2" y="4" width="20" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>';
+const FIGURE = (y) => `<circle cx="12" cy="${y}" r="1.6"/><path d="M10.1 ${y + 2.3}h3.8l.6 4.6h-1v4.4h-1.2v-4.4h-.6v4.4h-1.2v-4.4h-1z"/>`;
+const SHOT_ICON = {
+  shoulders: svg(`${FRAME}<circle cx="12" cy="10.6" r="3.2"/><path d="M4.8 19.2c0-3.6 3.2-5 7.2-5s7.2 1.4 7.2 5z"/>`),
+  waist: svg(`${FRAME}<circle cx="12" cy="9" r="2.3"/><path d="M7.6 19.2c0-4.7 1.9-7 4.4-7s4.4 2.3 4.4 7z"/>`),
+  full: svg(`${FRAME}${FIGURE(7)}`),
+  wide: svg(`${FRAME}<path d="M3.5 9.33h17" stroke="currentColor" stroke-width=".9" stroke-dasharray="1.6 1.2" opacity=".75"/>${FIGURE(8.4)}`),
+};
+const GRID = '<rect x="2" y="4" width="20" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.7 4.8v14.4M15.3 4.8v14.4M2.8 9.4h18.4M2.8 14.6h18.4" stroke="currentColor" stroke-width="1.2"/>';
+const HIST = '<path d="M2.5 19.5h19" stroke="currentColor" stroke-width="1.6"/><path d="M3 19c2-1 3-7 5-9.5s3 5 4.5 5.2S15 8 17 6.5s2.5 7 4.5 12.5z"/>';
+/** The overlay button shows what's on: the grid, the histogram, both, or a crossed-out grid. */
+function overlayIcon(o) {
+  if (o.thirds && o.hist) return svg(GRID) + '<span class="trk-ico-slash">/</span>' + svg(HIST);
+  if (o.thirds) return svg(GRID);
+  if (o.hist) return svg(HIST);
+  return svg(`<g opacity=".55">${GRID}</g><path d="M3 21.5L21 2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`);
+}
 const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -77,9 +96,9 @@ export function paintTrack(el, face, e, st) {
       ? `<div class="trk-video"><img class="trk-img ndi-img" alt=""><canvas class="ndi-ov"></canvas><canvas class="ndi-hist"></canvas><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div>${label ? `<div class="trk-label">${label}</div>` : ''}</div>`
       : label ? `<div class="trk-title">${label}</div>` : ''}
     <div class="trk-bar">
-      <button class="trk-go" type="button"><span class="material-icons">center_focus_weak</span><span class="trk-go-t">Track</span></button>
-      ${video && t.showOverlay !== false ? `<button class="trk-ovb${overlayOf(el) !== OVERLAYS[0] ? ' on' : ''}" type="button" title="Overlay: rule of thirds / histogram"><span class="material-icons">grid_on</span></button>` : ''}
-      ${sizes && shown.length ? `<div class="trk-sizes">${shown.map((k) => `<button type="button" data-size="${k}">${SHORT[k]}</button>`).join('')}</div>` : ''}
+      <button class="trk-go" type="button"><span class="material-icons">center_focus_weak</span><span class="trk-go-t trk-t">Track</span></button>
+      ${video && t.showOverlay !== false ? `<button class="trk-ovb${overlayOf(el) !== OVERLAYS[0] ? ' on' : ''}${overlayOf(el).thirds && overlayOf(el).hist ? ' both' : ''}" type="button" title="Overlay: ${overlayOf(el).label}">${overlayIcon(overlayOf(el))}</button>` : ''}
+      ${sizes && shown.length ? `<div class="trk-sizes">${shown.map((k) => `<button type="button" data-size="${k}" title="${SHORT[k]}">${SHOT_ICON[k]}<span class="trk-t">${SHORT[k]}</span></button>`).join('')}</div>` : ''}
     </div>
     <div class="trk-status"></div>
   </div>`;
@@ -179,7 +198,11 @@ export function trackDown(el, ev) {
   if (ovb) { // same overlays as tapping an NDI video: off, rule of thirds, histogram, both
     ev.preventDefault();
     cycleOverlay(el);
-    ovb.classList.toggle('on', overlayOf(el) !== OVERLAYS[0]);
+    const o = overlayOf(el);
+    ovb.classList.toggle('on', o !== OVERLAYS[0]);
+    ovb.classList.toggle('both', o.thirds && o.hist);
+    ovb.innerHTML = overlayIcon(o);
+    ovb.title = 'Overlay: ' + o.label;
     return;
   }
   const btn = ev.target.closest('.trk-go, .trk-sizes button');

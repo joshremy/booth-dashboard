@@ -2500,8 +2500,16 @@ button.linkish:hover { color: #bfdbfe; }
 .trk-go.on { background: color-mix(in srgb, var(--trk-accent, #22c55e) 28%, transparent); border-color: var(--trk-accent, #22c55e); }
 .trk-sizes { flex: 2; display: flex; gap: .35em; }
 .trk-sizes button { flex: 1; padding: 0 .3em; }
-.trk-ovb { flex: 0 0 3em; padding: 0 !important; }
-.trk-ovb .material-icons { font-size: 1.4em; }
+.trk { container-type: size; }
+.trk-ovb { flex: 0 0 3em; padding: 0 .4em !important; gap: .15em !important; }
+.trk-ovb.both { flex-basis: 5.2em; }
+.trk-ico { flex: 0 0 auto; font-size: 1.75em; display: block; }
+.trk-ovb .trk-ico { font-size: 1.65em; }
+.trk-ovb.both .trk-ico { font-size: 1.3em; }
+.trk-ico-slash { font-size: 1em; opacity: .7; font-weight: 400; }
+.trk-sizes button { gap: .4em !important; }
+/* narrow widgets: framing buttons show just their icons (the name is in the tooltip) */
+@container (max-width: 460px) { .trk-sizes .trk-t { display: none; } .trk-sizes .trk-ico { font-size: 2em; } }
 .trk-ovb.on { color: var(--trk-accent, #22c55e); border-color: var(--trk-accent, #22c55e) !important; }
 .trk-video .ndi-ov, .trk-video .ndi-hist { z-index: 1; }
 .trk-boxes { z-index: 2; }
