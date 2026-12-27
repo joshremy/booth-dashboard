@@ -1480,7 +1480,7 @@ function trackSection(w) {
     h('div', { class: 'hint' }, proto === 'canon'
       ? 'Canon cameras need no login for this. The camera lets one controller move it at a time: if Companion or the camera’s web page has control, tracking waits for it.'
       : 'Turn on the camera’s VISCA over IP setting if it has one. VISCA cameras don’t send a picture this way, so pick their NDI picture.'),
-    field('Shot when tracking starts', select(w, 'track.shot', [['auto', 'Keep the current framing'], ['shoulders', 'Close (shoulders up)'], ['waist', 'Waist up'], ['full', 'Full length'], ['wide', 'Thirds (Full size, head on the upper third, centred)']])),
+    field('Shot when tracking starts', select(w, 'track.shot', [['auto', 'Keep the current framing'], ['shoulders', 'Close (shoulders up)'], ['waist', 'Waist up'], ['full', 'Full length'], ['wide', 'Thirds (Full size, head on the upper third)']])),
     slider(w, 'track.speed', 'Follow speed', 0.5, 2, 0.1, 1, '×'),
     check(w, 'track.tilt', 'Tilt to follow them up and down', { defTrue: true }),
     check(w, 'track.zoom', 'Zoom gently to keep them the same size', { defTrue: true }),
@@ -1488,7 +1488,7 @@ function trackSection(w) {
     w.type === 'track' ? check(w, 'track.showOverlay', 'Show the overlay button (rule of thirds / histogram)', { defTrue: true, rerender: true }) : null,
     check(w, 'track.showLabel', w.type === 'track' ? 'Show the name on the picture' : 'Show the name above the buttons', { defTrue: true, rerender: true }),
     h('div', { class: 'hint' }, (w.type === 'track' ? 'In Operate mode, tap a person on the picture to follow them, or press Track to follow whoever is nearest the middle. ' : 'Track follows whoever is nearest the middle of the shot. ')
-      + 'Close, Waist, Full and Thirds reframe the shot (Thirds is the Full size framed lower, with the head on the upper third line and the person kept in the middle). The grid button cycles the overlay: rule of thirds, histogram, both, off. Tracking keeps going until Stop is pressed (or the same camera’s NDI joystick moves it). People are found on the dashboard computer with Apple’s Vision framework; nothing is stored.'),
+      + 'Close, Waist, Full and Thirds reframe the shot (Thirds is the Full size framed lower, with the head on the upper third line). The grid button cycles the overlay: rule of thirds, histogram, both, off. Tracking keeps going until Stop is pressed (or the same camera’s NDI joystick moves it). People are found on the dashboard computer with Apple’s Vision framework; nothing is stored.'),
   );
   return section('Auto tracking', true, ...body);
 }

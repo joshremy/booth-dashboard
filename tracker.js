@@ -36,8 +36,8 @@ const SHOTS = {
   waist: { name: 'Waist up', short: 'Waist', eyeLine: 0.29, scale: 0.21, leadRoom: 0.11, deadX: 0.07, deadY: 0.05 },
   full: { name: 'Full length', short: 'Full', eyeLine: 0.12, scale: 0.097, leadRoom: 0.13, deadX: 0.06, deadY: 0.04 },
   // "Thirds": the Full size framed lower, head on the upper third line (eyes just above it), bottom of the frame at
-  // the ankles, and always centred left to right (no lead room). Saved as 'wide', its first name.
-  wide: { name: 'Thirds (head on the upper third, centred)', short: 'Thirds', eyeLine: 0.25, scale: 0.097, leadRoom: 0, deadX: 0.06, deadY: 0.04 },
+  // the ankles; centred, with lead room when walking like the others. Saved as 'wide', its first name.
+  wide: { name: 'Thirds (head on the upper third)', short: 'Thirds', eyeLine: 0.25, scale: 0.097, leadRoom: 0.13, deadX: 0.06, deadY: 0.04 },
 };
 function classify(scale, ankles, hips) {
   if (scale != null) {
