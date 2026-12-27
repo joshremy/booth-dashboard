@@ -753,7 +753,7 @@ class Cam {
     const size = SHOTS[s.size];
     if (!s.asked && t < s.holdLearnUntil && s.scale != null) s.holdScale = s.scale;
 
-    const ey = size.eyeLine - eye.y; // eyes above the line: tilt up
+    let ey = size.eyeLine - eye.y; // eyes above the line: tilt up (corrected for the late picture below)
     // first lock-on: pan and zoom briskly to the framing, then hand over to the calm, smooth follow
     if (s.locking && t - s.lockStart > 6) s.locking = false;
     const k = s.speed * (s.locking ? 1.8 : 1);
@@ -783,8 +783,29 @@ class Cam {
       const dt = b.at - a.at;
       if (dt > 0.05 && dt < 1) { camRX = (b.pan - a.pan) / dt / fovX; camRY = (b.tilt - a.tilt) / dt / fovY; }
     }
-    s.moveX += ((s.imgVX + camRX) - s.moveX) * 0.2;
-    s.moveY += ((camRY - s.imgVY) - s.moveY) * 0.2;
+    if (!this.isVisca() && s.polls.length >= 2) {
+      // Canon: where they are in the room (where the camera pointed when the picture was taken, plus where they
+      // were in it), and their speed from that. Steadier than adding picture and camera speeds measured at
+      // slightly different moments, which swings while the camera speeds up and slows down.
+      // The speed is the trend over the last 0.8 s (a straight-line fit), so detection wobble on someone standing
+      // still doesn't read as walking.
+      const wx = this.angleAt(s, 'pan', ta) + (person.eye.x - 0.5) * fovX;
+      const wy = this.angleAt(s, 'tilt', ta) - (person.eye.y - 0.5) * fovY;
+      const h = (s.world ||= []);
+      if (h.length && t - h[h.length - 1].at > 0.6) h.length = 0; // a gap: start the trend again
+      h.push({ x: wx, y: wy, at: t });
+      while (h.length && t - h[0].at > 0.8) h.shift();
+      if (h.length >= 4 && t - h[0].at > 0.3) {
+        const n = h.length, mt = h.reduce((a, p) => a + p.at, 0) / n;
+        const mx = h.reduce((a, p) => a + p.x, 0) / n, my = h.reduce((a, p) => a + p.y, 0) / n;
+        let st = 0, sx = 0, sy = 0;
+        for (const p of h) { const d = p.at - mt; st += d * d; sx += d * (p.x - mx); sy += d * (p.y - my); }
+        if (st > 0) { s.moveX += (sx / st / fovX - s.moveX) * 0.5; s.moveY += (sy / st / fovY - s.moveY) * 0.5; }
+      }
+    } else {
+      s.moveX += ((s.imgVX + camRX) - s.moveX) * 0.2;
+      s.moveY += ((camRY - s.imgVY) - s.moveY) * 0.2;
+    }
     // which way their whole body is turned (shoulders narrower than usual, head the same way)
     if (person.span != null) s.squareSpan = Math.max(person.span, (s.squareSpan ?? person.span) * 0.995);
     const turnNow = Cam.bodyTurn(person.facing, person.span, s.squareSpan);
@@ -802,14 +823,22 @@ class Cam {
       const a = Math.abs(w);
       return s[spKey] * a * a * (3 - 2 * a);
     };
-    const walkMin = 0.12;
+    // a slow walk across a wide shot is only a few percent of the frame a second; count it as walking
+    const walkMin = !this.isVisca() && s.polls.length >= 2 ? 0.04 : 0.12; // VISCA's speed estimate is rougher
     const walkVX = walking(s.moveX, 'walkW', 'walkSpeed', walkMin, bodyDir);
     const walkVY = walking(s.moveY, 'walkWY', 'walkSpeedY', walkMin * 1.25, 0);
     const walkingX = Math.abs(s.walkW) > 0.3, walkingY = Math.abs(s.walkWY) > 0.3;
 
     // lead room: the full lead only ahead of someone really walking; facing only nudges it
     s.lead += (Cam.leadTarget(Math.abs(s.walkW) > 0.5 ? walkVX : 0, bodyDir, size.leadRoom) - s.lead) * 0.06;
-    const ex = eye.x - (0.5 + s.lead); // right of the mark: pan right
+    // The picture is about `latency` seconds old. Work out where they are in the frame NOW: take off how far the
+    // camera itself has turned since that picture (it knows where it's pointing), and add how far a walking
+    // person has gone. Steering on the old picture alone makes the camera overshoot and swing back and forth.
+    const shiftX = this.cameraShift(s, 'pan', t - latency + 0.05, t) / fovX;
+    const shiftY = this.cameraShift(s, 'tilt', t - latency + 0.05, t) / fovY;
+    const ahead = Math.abs(s.walkW) > 0.3 ? clamp(walkVX * latency, -0.15, 0.15) : 0;
+    ey -= shiftY; // tilting up since the picture moved them down the frame
+    const ex = clamp(eye.x - shiftX + ahead, -0.5, 1.5) - (0.5 + s.lead); // right of the mark: pan right
 
     const box = person.core;
     const urgency = Cam.edgeUrgency(box, eye.x, ex > 0);
@@ -856,6 +885,33 @@ class Cam {
     this.send(s, pan, tilt, zoom);
   }
 
+  /// Degrees the camera turned on one axis between two moments: from its position reports (Canon), or
+  /// from the speeds it was sent (VISCA), plus what it has turned since the last report.
+  cameraShift(s, axis, from, to) {
+    const gain = axis === 'pan' ? s.gainPan : s.gainTilt;
+    if (this.isVisca() || s.polls.length < 2) {
+      const v = Cam.sentSpeed(s.sentLog, from, to);
+      return (v[axis] / 100) * gain * (to - from);
+    }
+    const ps = s.polls;
+    const at = (time) => this.angleAt(s, axis, time);
+    const last = ps[ps.length - 1];
+    const since = Math.max(0, to - Math.max(last.at, from));
+    const sent = axis === 'pan' ? s.sentPan : s.sentTilt;
+    return at(Math.min(to, last.at)) - at(from) + (sent / 100) * gain * since;
+  }
+
+  /// Where the camera pointed (degrees) at a moment, from its position reports.
+  angleAt(s, axis, time) {
+    const ps = s.polls;
+    if (!ps.length) return 0;
+    if (time <= ps[0].at) return ps[0][axis];
+    for (let i = 1; i < ps.length; i++) {
+      if (ps[i].at >= time) { const a = ps[i - 1], b = ps[i]; return a[axis] + (b[axis] - a[axis]) * (time - a.at) / (b.at - a.at || 1); }
+    }
+    return ps[ps.length - 1][axis];
+  }
+
   static leadTarget(walkVX, facing, leadRoom) {
     if (walkVX !== 0) return walkVX > 0 ? -leadRoom : leadRoom;
     return -facing * leadRoom * 0.35;
@@ -881,10 +937,10 @@ class Cam {
     if (Math.abs(raw) < (correcting ? 1 : 15)) return 0;
     return Math.round(Math.min(10000, Math.max(20, Math.abs(raw))) / 10) * 10 * (raw < 0 ? -1 : 1);
   }
-  static walkConfirm(direction, bodyTurn) { return direction !== 0 && direction === bodyTurn ? 0.25 : 0.5; }
+  static walkConfirm(direction, bodyTurn) { return direction !== 0 && direction === bodyTurn ? 0.15 : 0.3; }
   static edgeUrgency(core, eyeX, right) {
     const gap = core.w < 0.5 ? (right ? 1 - (core.x + core.w) : core.x) : (right ? 1 - eyeX : eyeX) - 0.1;
-    return clamp((0.2 - gap) / 0.2, 0, 1);
+    return clamp((0.28 - gap) / 0.28, 0, 1); // start hurrying a little before they reach the edge
   }
   static sentSpeed(log, from, to) {
     const span = to - from;
@@ -993,11 +1049,11 @@ class Cam {
       let best = null, bv = 0.25;
       old.forEach((o, j) => { if (!used.has(j)) { const v = iou(o, p.box); if (v > bv) { bv = v; best = j; } } });
       if (best != null) used.add(best);
-      return { ...ease(best != null ? old[best] : null, p.box, 0.4), o: p.outline };
+      return { ...ease(best != null ? old[best] : null, p.box, 0.6), o: p.outline };
     });
     const s = this.session;
     const t = s && s.target && s.phase === 'following' ? s.target.box : null;
-    this.shownTarget = t ? ease(this.shownTarget, t, 0.4) : null;
+    this.shownTarget = t ? ease(this.shownTarget, t, 0.6) : null;
   }
 
   // ---- state for the dashboard
