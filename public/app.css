@@ -2500,6 +2500,11 @@ button.linkish:hover { color: #bfdbfe; }
 .trk-go.on { background: color-mix(in srgb, var(--trk-accent, #22c55e) 28%, transparent); border-color: var(--trk-accent, #22c55e); }
 .trk-sizes { flex: 2; display: flex; gap: .35em; }
 .trk-sizes button { flex: 1; padding: 0 .3em; }
+.trk-ovb { flex: 0 0 3em; padding: 0 !important; }
+.trk-ovb .material-icons { font-size: 1.4em; }
+.trk-ovb.on { color: var(--trk-accent, #22c55e); border-color: var(--trk-accent, #22c55e) !important; }
+.trk-video .ndi-ov, .trk-video .ndi-hist { z-index: 1; }
+.trk-boxes { z-index: 2; }
 .trk-sizes button.on { background: var(--trk-accent, #22c55e); border-color: var(--trk-accent, #22c55e); color: #04120a; }
 .trk-status { flex: 0 0 auto; font-size: .85em; font-weight: 600; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 .2em; }
 .trk-status.ok { color: var(--trk-accent, #22c55e); opacity: 1; }

@@ -127,7 +127,8 @@ export const OVERLAYS = [
 const overlayIdx = new Map(); // widget id -> index into OVERLAYS
 let histScratch = null; // small offscreen canvas the histogram is measured on
 
-function overlayOf(el) {
+/** The overlay a widget shows now (auto tracking widgets use these overlays too). */
+export function overlayOf(el) {
   const id = el._w && el._w.id;
   if (id == null) return OVERLAYS[0];
   if (!overlayIdx.has(id)) {
@@ -178,6 +179,9 @@ function clearOverlay(el) {
   if (hc) hc.style.display = 'none';
   el._hist = null;
 }
+
+/** Refresh a widget's overlays (auto tracking widgets call this as their pictures arrive). */
+export function refreshOverlay(el) { scheduleOverlay(el); }
 
 /**
  * Keep the overlays up to date for the newest frame. This is deliberately light, because anything heavy here
@@ -238,7 +242,7 @@ function drawHist(el, cv, hc, img) {
     return;
   }
   const key = el._ndiReq && idToKey.get(el._ndiReq.id);
-  const blob = key && frameBlobs.get(key);
+  const blob = el._ovBlob ? el._ovBlob() : key && frameBlobs.get(key); // (tracking widgets hand over their own picture)
   if (!blob) return;
   // The measuring happens in a background thread; the screen thread only draws the little graph.
   el._histBusy = true;

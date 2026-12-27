@@ -3,15 +3,16 @@
 //                Close / Waist / Full. Tap a person on the picture to follow them.
 // - "trackbtns": the same buttons and status line, with no picture.
 import { toast } from './state.js';
-import { onTrack, setTrackWatch, trackSend } from './ndi.js';
+import { onTrack, setTrackWatch, trackSend, cycleOverlay, refreshOverlay, overlayOf, OVERLAYS } from './ndi.js';
 
-const SHORT = { shoulders: 'Close', waist: 'Waist', full: 'Full' };
+const SHORT = { shoulders: 'Close', waist: 'Waist', full: 'Full', wide: 'Wide' };
 const num = (v, d) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : d);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const idToKey = new Map(); // our id for a camera's settings -> the dashboard computer's key for that camera
 const statuses = new Map(); // camera key -> latest state
 const urls = new Map(); // camera key -> object URL of the latest picture
+const blobs = new Map(); // camera key -> the latest picture itself (for the histogram)
 let container = null;
 
 /** The camera settings a tracking widget sends to the dashboard computer. */
@@ -38,6 +39,7 @@ onTrack((m) => {
   }
 }, (key, blob) => {
   const url = URL.createObjectURL(blob);
+  blobs.set(key, blob);
   const old = urls.get(key);
   urls.set(key, url);
   for (const el of elsFor(key)) showFrame(el, url);
@@ -71,17 +73,19 @@ export function paintTrack(el, face, e, st) {
   const label = e.label && t.showLabel !== false ? esc(e.label) : '';
   face.innerHTML = `<div class="trk${video ? '' : ' trk-novideo'}" style="font-size:${num(st.fontSize, 14)}px;--trk-accent:${accent}">
     ${video
-      ? `<div class="trk-video"><img class="trk-img" alt=""><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div>${label ? `<div class="trk-label">${label}</div>` : ''}</div>`
+      ? `<div class="trk-video"><img class="trk-img ndi-img" alt=""><canvas class="ndi-ov"></canvas><canvas class="ndi-hist"></canvas><div class="trk-boxes"><div class="trk-outlines"></div></div><div class="trk-msg"></div>${label ? `<div class="trk-label">${label}</div>` : ''}</div>`
       : label ? `<div class="trk-title">${label}</div>` : ''}
     <div class="trk-bar">
       <button class="trk-go" type="button"><span class="material-icons">center_focus_weak</span><span class="trk-go-t">Track</span></button>
+      ${video && t.showOverlay !== false ? `<button class="trk-ovb${overlayOf(el) !== OVERLAYS[0] ? ' on' : ''}" type="button" title="Overlay: rule of thirds / histogram"><span class="material-icons">grid_on</span></button>` : ''}
       ${sizes ? `<div class="trk-sizes">${Object.keys(SHORT).map((k) => `<button type="button" data-size="${k}">${SHORT[k]}</button>`).join('')}</div>` : ''}
     </div>
     <div class="trk-status"></div>
   </div>`;
   el._trackId = idOf(camOf(w));
   const img = face.querySelector('.trk-img');
-  if (img) img.addEventListener('load', () => drawBoxes(el));
+  if (img) img.addEventListener('load', () => { drawBoxes(el); refreshOverlay(el); });
+  el._ovBlob = () => blobs.get(keyOf(el));
   const url = urls.get(keyOf(el));
   if (url) showFrame(el, url);
   update(el);
@@ -170,6 +174,13 @@ export function trackDown(el, ev) {
     if (!cam.host) return toast('Set the camera’s address in this widget’s Function tab first', 'error');
     send({ cmd: 'start', cam, ...opts, size: t.shot && t.shot !== 'auto' ? t.shot : null, ...extra });
   };
+  const ovb = ev.target.closest('.trk-ovb');
+  if (ovb) { // same overlays as tapping an NDI video: off, rule of thirds, histogram, both
+    ev.preventDefault();
+    cycleOverlay(el);
+    ovb.classList.toggle('on', overlayOf(el) !== OVERLAYS[0]);
+    return;
+  }
   const btn = ev.target.closest('.trk-go, .trk-sizes button');
   if (btn) {
     ev.preventDefault();
@@ -197,4 +208,4 @@ export function trackDown(el, ev) {
 }
 
 // keep outlines lined up when the window or canvas changes size
-window.addEventListener('resize', () => { for (const el of allEls()) drawBoxes(el); });
+window.addEventListener('resize', () => { for (const el of allEls()) { drawBoxes(el); refreshOverlay(el); } });
