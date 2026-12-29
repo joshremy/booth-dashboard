@@ -28,7 +28,7 @@ export function showAddToHomeScreen({ auto = false } = {}) {
   const step = (n, ...kids) => h('li', { class: 'a2hs-step' }, h('span', { class: 'a2hs-n' }, String(n)), h('span', {}, ...kids));
   const body = h('div', { class: 'a2hs' },
     h('div', { class: 'a2hs-top' },
-      h('img', { class: 'a2hs-icon', src: '/apple-touch-icon.png?v=2', alt: '' }),
+      h('img', { class: 'a2hs-icon', src: '/apple-touch-icon.png?v=3', alt: '' }),
       h('div', {},
         h('b', { class: 'a2hs-title' }, 'Add Booth Dashboard to your Home Screen'),
         h('div', { class: 'a2hs-sub' }, 'It opens full screen with no browser bars, straight to this dashboard.'))),
