@@ -2403,6 +2403,16 @@ body.is-idle .lock-screen .lk-content { opacity: 0; transition: opacity .4s ease
 .set-note.warn { color: #fbbf24; }
 .set-status { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid #5b2a2a; background: #1f1214; }
 .set-status.ok { border-color: #1f5135; background: #0f1d16; }
+/* Settings → Companion: the module download */
+.mod-box { display: flex; flex-direction: column; gap: 10px; }
+.mod-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mod-ver { display: flex; flex-direction: column; gap: 2px; }
+.mod-ver b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.mod-row .ib { display: inline-flex; align-items: center; gap: 6px; }
+.mod-state { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--muted); }
+.mod-state .material-icons { font-size: 18px; }
+.mod-state.ok { color: #86efac; }
+.mod-state.warn { color: #fbbf24; }
 .set-status > .material-icons { font-size: 22px; color: #fca5a5; }
 .set-status.ok > .material-icons { color: #86efac; }
 .set-status b { font-size: 14px; }

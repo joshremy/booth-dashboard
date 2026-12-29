@@ -34,7 +34,7 @@ The easiest way to get it is the ready-built app from this repository's **Releas
 
 **Where your data goes:** the app keeps your dashboard, settings (including the PINs), backups and log in `~/Library/Application Support/Booth Dashboard` (choose **Show Data Folder** in its menu). Replacing or updating the app doesn't touch them.
 
-**The Companion module** is attached to each release as `booth-dashboard-companion-module-<version>.tgz`. It's also inside the app: choose **Save Companion Module…** in its menu.
+**The Companion module** is attached to each release as `booth-dashboard-companion-module-<version>.tgz`. It's also inside the app: choose **Save Companion Module…** in its menu, or **Download module** in **Settings → Companion** (which also shows whether Companion's copy is up to date).
 
 **Already running Booth Dashboard from its project folder** (built from source, in `~/Desktop/Booth Dashboard`)? The first time the downloaded app runs, it copies your dashboard, settings and backups from `~/Desktop/Booth Dashboard/data` (macOS may ask whether it can look in your Desktop folder). The old folder isn't changed, so check everything looks right before you delete it. If you used **Launch at Login**, it switches over to the downloaded app. Run only one of the two at a time. If your old folder was somewhere else, quit the app and copy the contents of its `data` folder into the folder **Show Data Folder** opens, or use **Settings → Network & backup → Export / Import**.
 
@@ -69,7 +69,7 @@ From version 1.1.0 on, Booth Dashboard updates itself. (Going from 1.0.0 to 1.1.
   - **Later** asks again next time. **Skip This Version** stops the pop-up for that version (you can still install it from Settings → Updates).
 - **If it can't install**, it tells you why and offers **Open Download Page**. For example: the app isn't in a folder your Mac user can change, or it was opened straight from the disk image. If the swap fails partway, the old app is put back and reopened. Details go in `update.log` in the data folder.
 - **The source version** (run with `node server.js` or built with `mac/build.sh`) can check for updates but not install them. Update it with `git pull`.
-- **The Companion module** inside Companion isn't updated for you. If a release changes it, choose **Save Companion Module…** in the menu bar menu and import it in Companion.
+- **The Companion module** inside Companion isn't updated for you. **Settings → Companion** shows the module version that comes with this release and the one Companion is using; if Companion's is older, press **Download module** (or choose **Save Companion Module…** in the menu bar menu) and import it in Companion.
 
 ## Installing from a fresh copy
 
@@ -111,7 +111,7 @@ Click the sliders icon in the menu bar:
 - **Launch GUI (Editor)**, **Open Operate View**, **Open in Default Browser**, **Open Companion** (opens Companion's own web page).
 - **Restart Server / Stop Server / Start Server**, **Show Log** (opens in Console), **Show Data Folder**.
 - **Save Companion Module…** (the downloaded app only): saves the Companion module package so you can import it into Companion.
-- **Check for Updates…** opens **Settings → Updates** (see **Updating**). When a new version is out, **Update to … Available…** appears above it. The version you have is shown underneath.
+- **Check for Updates…** opens **Settings → Updates** (see **Updating**). When a new version is out, the menu bar icon gets a **red dot** and **Update to … Available…** appears above it. The version you have is shown underneath.
 - **Launch at Login**: starts Booth Dashboard quietly in the menu bar when you log in (no editor window).
 - **Open Editor When App Starts**: turn off if you only want the menu bar icon when you open the app.
 - **Quit Booth Dashboard**: stops the server and removes the icon. iPads lose their connection until it's started again.
@@ -261,7 +261,7 @@ Shapes: square, rounded (adjustable radius), pill, circle, hexagon, octagon, dia
 
 Every widget's **Appearance** tab starts with **Widget Style Skin**: one tap restyles it to a matching look. **Widget Style** (colours, shape, border and so on) sits right below it for fine-tuning.
 
-- **Simple** — the standard clean, dark look (what new widgets start with, unless you choose another below).
+- **Simple** — the standard clean, dark look.
 - **Analog** — a vintage mixing console: brushed-metal panels, cream keycaps, black ridged fader caps with a white line, knurled knobs with a printed scale, LED-segment meters, amber clocks and channel names on console tape.
 - **Neon** — dark glass with glowing cyan and magenta outlines, glowing faders and LED meters.
 - **Studio Light** — bright and flat: white keys on soft grey.
@@ -274,6 +274,8 @@ Every widget's **Appearance** tab starts with **Widget Style Skin**: one tap res
 A preset sets the widget's colours, shape, border and typeface (its text, icon and picture stay), plus the extra details colours can't (fader caps, knob scales, LED segments, glows). Everything can still be fine-tuned in **Widget Style** below it. Choosing **Simple** puts a widget back to the standard look exactly.
 
 **Many at once:** drag a box around widgets on an empty part of the canvas (or press ⌘A for all of them), and the Properties panel shows **Widget Style Skin (all selected)**. **Use a skin on the whole page…** restyles every widget on the page. Undo (⌘Z) puts everything back in one step.
+
+**New dashboards start in Liquid Glass**, for new widgets and for Operate mode's menus and pop-ups. Dashboards made before 1.5.0 keep Simple. Both can be changed in **Settings → Styles**.
 
 **Style for new widgets:** choose which skin every widget you add starts in. Open **Settings → Styles** (the heading shows the current choice), and pick a skin under **Style for new widgets**; for Liquid Glass, also pick Regular or Clear. Or, on any widget's **Widget Style Skin**, tap **☆ Use … for new widgets** to make that widget's skin the one (a ★ note shows when it already is). It's one setting for the whole dashboard, saved with it (and in exports), and it applies to everything you add: from the toolbar, the canvas menu, camera controls and Companion buttons. Widgets already on your pages keep their look, and duplicated or pasted widgets keep the look they were copied with. A new page made from a layout or preset starts in this style too, unless you pick another in the **＋ Page** dialog (Widget style). Round widgets such as the joystick stay round.
 
@@ -532,7 +534,7 @@ When nobody has touched a screen for a while, it dims and shows a calm screen wi
 Booth Dashboard comes with its own **Companion module** (in the `companion-module` folder), so Companion buttons, triggers and schedules can control the screens — the other direction from everything above.
 
 **Installing it (once):**
-1. In Companion, open **Modules** → **Import module package**, and choose the module package: the `booth-dashboard-companion-module-<version>.tgz` from the Releases page, the one **Save Companion Module…** in the menu bar menu saves, or the newest `companion-module/booth-dashboard-<version>.tgz` if you built it yourself (build it first with `npm install` then `npm run package` in `companion-module`; currently 1.3.0). After importing a newer version, check the connection is using it (Companion lets you choose the module version per connection); your connection settings and buttons stay.
+1. In Companion, open **Modules** → **Import module package**, and choose the module package: the `booth-dashboard-companion-module-<version>.tgz` from the Releases page, the one **Download module** in **Settings → Companion** or **Save Companion Module…** in the menu bar menu saves, or the newest `companion-module/booth-dashboard-<version>.tgz` if you built it yourself (build it first with `npm install` then `npm run package` in `companion-module`; currently 1.3.0). After importing a newer version, check the connection is using it (Companion lets you choose the module version per connection); your connection settings and buttons stay.
 2. Open **Connections**, add **Booth Dashboard**, and set the address to **127.0.0.1** (if Booth Dashboard runs on the same computer as Companion) and port **8080**.
 3. In Booth Dashboard → **Settings → Companion**, keep **Let Companion control the screens** ticked (it's on by default; untick it and press **Save changes** to lock Companion out).
 

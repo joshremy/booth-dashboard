@@ -315,31 +315,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   // MARK: icon
-  /// The app icon's design (three squares and a fader) in black and white. It's a template
-  /// image, so macOS colours it to match the menu bar (black on light, white on dark).
-  lazy var menuBarIcon: NSImage? = {
+  /// The app icon's design (three squares and a fader). Normally a black-and-white template image, so macOS
+  /// colours it to match the menu bar. When an update is available it gets a red dot in the top-right corner,
+  /// like an app badge; a template image can't hold a colour, so that version is drawn in the menu bar's own
+  /// colour (white on a dark menu bar, black on a light one) and redrawn when the appearance changes.
+  func makeMenuBarIcon(badge: Bool, dark: Bool) -> NSImage {
+    let ink: NSColor = badge ? (dark ? .white : .black) : .black
     let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-      NSColor.black.setFill()
+      ink.setFill()
       for (x, y) in [(1.0, 10.0), (10.0, 10.0), (1.0, 1.0)] {
         NSBezierPath(roundedRect: NSRect(x: x, y: y, width: 7, height: 7), xRadius: 1.8, yRadius: 1.8).fill()
       }
       // Fader in the bottom-right corner: faint track, solid knob.
-      NSColor.black.withAlphaComponent(0.45).setFill()
+      ink.withAlphaComponent(0.45).setFill()
       NSBezierPath(roundedRect: NSRect(x: 12.5, y: 1, width: 2, height: 7), xRadius: 1, yRadius: 1).fill()
-      NSColor.black.setFill()
+      ink.setFill()
       NSBezierPath(roundedRect: NSRect(x: 10.7, y: 3.1, width: 5.6, height: 2.1), xRadius: 1.05, yRadius: 1.05).fill()
+      if badge {
+        // Cut a gap around the dot so it stands apart from the square underneath, then draw the dot.
+        NSGraphicsContext.current?.compositingOperation = .clear
+        NSBezierPath(ovalIn: NSRect(x: 9.6, y: 9.6, width: 8.4, height: 8.4)).fill()
+        NSGraphicsContext.current?.compositingOperation = .sourceOver
+        NSColor.systemRed.setFill()
+        NSBezierPath(ovalIn: NSRect(x: 11, y: 11, width: 6.4, height: 6.4)).fill()
+      }
       return true
     }
-    img.isTemplate = true
-    img.accessibilityDescription = "Booth Dashboard"
+    img.isTemplate = !badge
+    img.accessibilityDescription = badge ? "Booth Dashboard — update available" : "Booth Dashboard"
     return img
-  }()
+  }
+  var iconKey = ""   // which icon is showing: "plain", "badge-dark" or "badge-light"
+
+  /// The version an update is available to (shown as a badge on the icon), or nil.
+  var availableUpdate: String? { state == .running ? status?["update"] as? String : nil }
 
   func updateIcon() {
     guard let button = statusItem?.button else { return }
-    if button.image == nil { button.image = menuBarIcon }
+    let badge = availableUpdate != nil
+    let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    let key = badge ? (dark ? "badge-dark" : "badge-light") : "plain"
+    if key != iconKey || button.image == nil {
+      iconKey = key
+      button.image = makeMenuBarIcon(badge: badge, dark: dark)
+    }
     button.appearsDisabled = (state != .running)
-    button.toolTip = "Booth Dashboard — " + stateText
+    button.toolTip = "Booth Dashboard — " + stateText + (availableUpdate.map { " · update to \($0) available" } ?? "")
   }
 
   var stateText: String {

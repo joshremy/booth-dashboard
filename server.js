@@ -65,6 +65,10 @@ function defaultDashboard() {
     rev: 1,
     canvas: { width: 1180, height: 820, background: '#0b0e13', grid: 10, snap: true, showTabs: true },
     watchVariables: ['internal:time_hms', 'internal:date_iso'],
+    // New dashboards start in Liquid Glass, for new widgets and for Operate mode's menus and pop-ups.
+    // (Existing dashboards without these keys stay on Simple; both can be changed in Settings → Styles.)
+    newSkin: 'glass',
+    menuSkin: 'glass',
     pages: [{ id: 'p_' + crypto.randomBytes(4).toString('hex'), name: 'Main', widgets: [] }],
   };
 }
@@ -558,6 +562,29 @@ function deviceChecks() {
   }
   return out;
 }
+// ---- the Companion module package that comes with this copy (Settings → Companion offers it as a download)
+// Packaged app: Contents/Resources/companion-module/booth-dashboard-<v>.tgz (beside the server's folder).
+// Source version: companion-module/booth-dashboard-<v>.tgz once built with `npm run package`.
+function companionModule() {
+  for (const dir of [path.join(ROOT, '..', 'companion-module'), path.join(ROOT, 'companion-module')]) {
+    let files = [];
+    try { files = fs.readdirSync(dir).filter((f) => /^booth-dashboard-.+\.tgz$/.test(f)); } catch {}
+    if (files.length) {
+      const file = files.sort().pop();
+      return { file: path.join(dir, file), version: file.replace(/^booth-dashboard-|\.tgz$/g, '') };
+    }
+  }
+  let version = null;
+  try { version = require('./companion-module/package.json').version; } catch {}
+  return { file: null, version };
+}
+const remoteModules = new Map(); // event stream → { version, ip, since }: the module connections open now
+function modulePayload() {
+  const m = companionModule();
+  const connections = [...remoteModules.values()].map((c) => ({ version: c.version, ip: c.ip, since: c.since }));
+  return { version: m.version, available: !!m.file, connections, remoteControl: settings.remoteControl !== false };
+}
+
 let remoteTimer = null;
 function remoteChanged() {
   if (!remoteClients.size) return;
@@ -690,6 +717,16 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => { clients.delete(client); screensChanged(); });
       return;
     }
+    // ---- the Companion module package (Settings → Companion)
+    if (p === '/api/companion-module' && req.method === 'GET') return send(res, 200, modulePayload());
+    if (p === '/api/companion-module/download' && req.method === 'GET') {
+      const m = companionModule();
+      if (!m.file) return send(res, 404, { error: 'This copy of Booth Dashboard doesn’t include the Companion module package' });
+      res.writeHead(200, { 'Content-Type': 'application/gzip', 'Cache-Control': 'no-store', 'Content-Length': fs.statSync(m.file).size,
+        'Content-Disposition': `attachment; filename="booth-dashboard-companion-module-${m.version}.tgz"` });
+      return fs.createReadStream(m.file).pipe(res);
+    }
+
     // ---- remote control (Booth Dashboard Companion module)
     if (p.startsWith('/api/remote/')) {
       if (settings.remoteControl === false) return send(res, 403, { error: 'Remote control is turned off in Booth Dashboard settings' });
@@ -700,7 +737,8 @@ const server = http.createServer(async (req, res) => {
         res.write(`retry: 2000\n\n`);
         res.write(`data: ${JSON.stringify({ type: 'state', state: remoteState() })}\n\n`);
         remoteClients.add(res);
-        req.on('close', () => remoteClients.delete(res));
+        remoteModules.set(res, { version: clip(req.headers['x-booth-module-version'] || '', 20) || null, ip: (req.socket.remoteAddress || '').replace('::ffff:', ''), since: Date.now() });
+        req.on('close', () => { remoteClients.delete(res); remoteModules.delete(res); });
         return;
       }
       if (p === '/api/remote/command' && req.method === 'POST') {

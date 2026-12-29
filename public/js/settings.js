@@ -24,7 +24,7 @@ const CANVAS_PRESETS = [
 
 // [key, title, icon, what's in it, extra words people might search for]
 const TOPICS = [
-  ['companion', 'Companion', 'hub', 'Connection and remote control', 'address host ip port http api refresh poll rate variables module remote control connected'],
+  ['companion', 'Companion', 'hub', 'Connection and remote control', 'address host ip port http api refresh poll rate variables module remote control connected download import version tgz'],
   ['canvas', 'Canvas', 'aspect_ratio', 'Size, background and grid', 'size width height ipad resolution background colour color grid snap guides status bar scale'],
   ['styles', 'Styles', 'palette', 'Widget and menu styles', 'style skin theme look new widgets menus pop-ups popups analog neon studio light liquid glass simple lock screen'],
   ['screens', 'Screens', 'tablet_mac', 'Home page, page tabs, ☰ menu', 'ipad open address url link home page button tabs add to home screen devices connected menu lock down operators wall mounted edit dashboard hide options'],
@@ -35,6 +35,13 @@ const TOPICS = [
   ['backup', 'Network & backup', 'save', 'Port, export and import', 'network port backup export import restore file save'],
   ['updates', 'Updates', 'system_update_alt', 'Version and Check for Updates', 'update updates version check new release download install upgrade github automatic daily about'],
 ];
+
+/** Compare two versions like 1.3.0 and 1.10.2: negative if a is older. */
+function cmpVersion(a, b) {
+  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0), pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  return 0;
+}
 
 let win = null; // the open Settings window: { show(topic, opts) }
 
@@ -116,6 +123,39 @@ export function openSettings(topic = null, opts = {}) {
   const goto = (topic, label) => h('button', { type: 'button', class: 'linkish', onclick: () => show(topic) }, label);
   const canvasMut = (fn, coalesce) => mutate((d) => fn(d.canvas), { coalesce, source: 'settings' });
 
+  // ---- Settings → Companion: the Booth Dashboard module that comes with this version, as a download
+  function moduleGroup() {
+    const box = h('div', { class: 'mod-box' }, h('div', { class: 'muted small' }, 'Looking for the module…'));
+    const draw = (m) => {
+      const v = m.version;
+      const conns = m.connections || [];
+      const known = conns.filter((c) => c.version);
+      const older = known.filter((c) => cmpVersion(c.version, v) < 0);
+      let kind = '', msg;
+      if (!m.remoteControl) msg = 'Turn on “Let Companion control the screens” above to see which module Companion is using.';
+      else if (!conns.length) msg = 'Companion’s Booth Dashboard connection isn’t connected right now, so its module version can’t be checked.';
+      else if (older.length || known.length < conns.length) {
+        kind = 'warn';
+        const vs = [...new Set(conns.map((c) => c.version || 'an older module (1.3.0 or earlier)'))];
+        msg = h('span', {}, 'Companion is using ', h('b', {}, vs.join(', ')), v ? `. Download ${v} and import it to update.` : '.');
+      } else { kind = 'ok'; msg = h('span', {}, 'Companion is using ', h('b', {}, known[0].version), ' — up to date.'); }
+      const upToDate = kind === 'ok';
+      box.replaceChildren(
+        h('div', { class: 'mod-row' },
+          h('div', { class: 'mod-ver' }, h('span', { class: 'muted small' }, 'Module in this version'), h('b', {}, v ? v : 'unknown')),
+          m.available
+            ? h('button', { type: 'button', class: 'ib' + (upToDate ? '' : ' primary'), onclick: () => { const l = h('a', { href: '/api/companion-module/download', download: '' }); document.body.append(l); l.click(); l.remove(); } }, icon('download'), `Download module ${v}`)
+            : h('span', { class: 'muted small' }, 'Not included in this copy. Build it with: cd companion-module && npm run package')),
+        h('div', { class: 'mod-state' + (kind ? ' ' + kind : '') }, icon(kind === 'ok' ? 'check_circle' : kind === 'warn' ? 'warning' : conns.length || !m.remoteControl ? 'info' : 'link_off'), h('span', {}, msg)),
+        hint('To install it: in Companion, go to Modules → Import module package and choose the downloaded file. Then open your Booth Dashboard connection and set it to use the new version.'));
+    };
+    const load = () => api('/api/companion-module').then(draw).catch(() => {});
+    load();
+    const t = setInterval(load, 5000);
+    cleanup.push(() => clearInterval(t));
+    return group('Companion module', box);
+  }
+
   const BUILD = {
     companion() {
       const card = h('div', { class: 'set-status' });
@@ -140,6 +180,7 @@ export function openSettings(topic = null, opts = {}) {
         group('Companion controlling the dashboard',
           compCheck('remoteControl', 'Let Companion control the screens (Booth Dashboard module: change pages, show messages, lock screens…)'),
           hint(`In Companion, add the “Booth Dashboard” connection and point it at this computer (127.0.0.1 if Companion runs here, port ${S.settings.port}). If an edit PIN is set and Companion runs on another computer, enter the PIN in the connection too.`)),
+        moduleGroup(),
       ];
     },
 

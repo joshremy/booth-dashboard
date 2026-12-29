@@ -52,6 +52,9 @@ find "$APP/Contents/Resources" -name .DS_Store -delete
 
 # 4. The Companion module
 say "Packaging the Companion module"
+MV=$(node -p 'require("./companion-module/package.json").version')
+[[ "$MV" == $(node -p 'require("./companion-module/companion/manifest.json").version') ]] || { echo "companion-module: package.json and companion/manifest.json versions differ"; exit 1; }
+grep -q "MODULE_VERSION = '$MV'" companion-module/src/client.js || { echo "companion-module: set MODULE_VERSION in src/client.js to $MV"; exit 1; }
 ( cd companion-module && { [ -d node_modules ] || npm install --no-audit --no-fund; } && rm -f *.tgz && npm run package >/dev/null )
 MODULE=(companion-module/booth-dashboard-*.tgz)
 cp "$MODULE[1]" "$APP/Contents/Resources/companion-module/"

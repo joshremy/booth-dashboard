@@ -2,6 +2,11 @@
 // checklists) and a command endpoint. Plain Node, no Companion dependencies, so it can be tested alone.
 import http from 'node:http'
 
+// This module's version, sent with every request so Booth Dashboard (Settings → Companion) can tell
+// whether Companion has the latest module. Keep it the same as package.json and companion/manifest.json
+// (mac/package.sh stops if they differ).
+export const MODULE_VERSION = '1.3.0'
+
 export class DashboardClient {
 	/**
 	 * @param {{ host: string, port: number, pin?: string, onState: (state: any) => void, onStatus: (status: 'connecting'|'ok'|'error', message?: string) => void }} opts
@@ -29,7 +34,7 @@ export class DashboardClient {
 	}
 
 	headers(extra = {}) {
-		return { 'X-Edit-Pin': this.opts.pin || '', ...extra }
+		return { 'X-Edit-Pin': this.opts.pin || '', 'X-Booth-Module-Version': MODULE_VERSION, ...extra }
 	}
 
 	open() {
