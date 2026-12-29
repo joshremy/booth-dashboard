@@ -671,7 +671,7 @@ function paletteItems() {
     go('Open', 'devices', 'Screens', () => openScreens(), { words: 'ipad devices connected preview' }));
   if (S.selection.size) out.push(
     go('Selected widget', 'bolt', 'Function', () => inspector.showTab('function'), { words: 'actions does edit' }),
-    go('Selected widget', 'palette', 'Appearance', () => inspector.showTab('look'), { words: 'text colour color icon font style edit' }),
+    go('Selected widget', 'palette', 'Appearance', () => inspector.showTab('look'), { words: 'text color color icon font style edit' }),
     go('Selected widget', 'sensors', 'Feedback', () => inspector.showTab('feedback'), { words: 'rules companion edit' }));
   for (const [k, label, icon, words] of VIEW) out.push(go('View', icon, label, () => flipView(k), { hint: S.dashboard.canvas[k] ? 'On' : 'Off', words, quiet: true }));
   out.push(
@@ -735,7 +735,7 @@ function addPageDialog(opts = {}) {
     lookBox.append(h('span', {}, 'Widget style'), grid, ...(kind ? [kind] : []),
       h('div', { class: 'hint' }, look === 'keep'
         ? 'Every widget keeps the look the preset or layout gives it.'
-        : `Widgets come in ${SKINS.find((x) => x[0] === look)[1]}${look === 'glass' ? ` (${lookGlass === 'clear' ? 'Clear' : 'Regular'})` : ''}; any already in that style keep their own colours. This starts on your “Style for new widgets” choice.`));
+        : `Widgets come in ${SKINS.find((x) => x[0] === look)[1]}${look === 'glass' ? ` (${lookGlass === 'clear' ? 'Clear' : 'Regular'})` : ''}; any already in that style keep their own colors. This starts on your “Style for new widgets” choice.`));
   };
   renderLook();
   const isPreset = () => chosen.startsWith('preset:');

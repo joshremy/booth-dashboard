@@ -282,7 +282,7 @@ function paintHist(el, hst) {
   paintHistogram(ctx, hst, 0, 0, bx, by);
 }
 
-// Background thread that counts brightness and colour levels. (Reading pixels back on the screen thread made
+// Background thread that counts brightness and color levels. (Reading pixels back on the screen thread made
 // the iPad's video flicker.) Its code is written as a function and sent over as text.
 function histWorkerMain() {
   let cv = null;

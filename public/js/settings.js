@@ -24,8 +24,8 @@ const CANVAS_PRESETS = [
 
 // [key, title, icon, what's in it, extra words people might search for]
 const TOPICS = [
-  ['styles', 'Style', 'palette', 'How everything looks', 'style skin theme look new widgets menus pop-ups popups analog neon studio light liquid glass simple colour color restyle all'],
-  ['canvas', 'Canvas', 'aspect_ratio', 'Size, background and grid', 'size width height ipad resolution background colour color grid snap guides status bar scale'],
+  ['styles', 'Style', 'palette', 'How everything looks', 'style skin theme look new widgets menus pop-ups popups analog neon studio light liquid glass simple color color restyle all'],
+  ['canvas', 'Canvas', 'aspect_ratio', 'Size, background and grid', 'size width height ipad resolution background color color grid snap guides status bar scale'],
   ['companion', 'Companion', 'hub', 'Connection and module', 'address host ip port http api refresh poll rate variables module remote control connected download import version tgz'],
   ['ndi', 'NDI video', 'videocam', 'The NDI runtime', 'ndi video runtime library sdk camera'],
   ['screens', 'Screens', 'tablet_mac', 'Home page, tabs, ☰ menu', 'ipad open address url link home page button tabs add to home screen devices connected menu lock down operators wall mounted edit dashboard hide options'],
@@ -232,7 +232,7 @@ export function openSettings(topic = null, opts = {}) {
           h('div', { class: 'row set-actions' }, apply),
           hint('The canvas is scaled to fit whatever screen opens the dashboard; pick the size that matches your iPad so it fills the screen exactly. Page tabs take about 64px at the bottom in Operate mode: turn them off (', goto('screens', 'Screens'), ') and use “Go to dashboard page” buttons for an edge-to-edge layout.')),
         group('Background and grid',
-          h('div', { class: 'grid2' }, field('Canvas colour', bg), field('Grid size (px)', grid)),
+          h('div', { class: 'grid2' }, field('Canvas color', bg), field('Grid size (px)', grid)),
           hint('Each page can have its own background instead: click an empty spot on the canvas, then Background on the right.')),
         group('While editing',
           aid('snap', 'Snap widgets to the grid'),
@@ -254,7 +254,7 @@ export function openSettings(topic = null, opts = {}) {
       const glass = same && ws === 'glass' ? field('Glass', h('div', { class: 'seg' }, ...[['regular', 'Regular'], ['clear', 'Clear']].map(([k, l]) => h('button', { type: 'button', class: k === wg ? 'active' : '', onclick: () => { setDashboardStyle('glass', k); renderPane(); } }, l)))) : null;
       const others = countOtherStyles(ws, wg), them = `${others} widget${others === 1 ? '' : 's'}`;
       const restyle = others ? h('div', { class: 'style-restyle' }, icon('format_paint'),
-        h('span', {}, h('b', {}, `${them} on your pages ${others === 1 ? 'has' : 'have'} a different style`), h('small', {}, `Bring ${others === 1 ? 'it' : 'them'} in line with ${name(ws, wg)}. Colours you picked yourself on ${others === 1 ? 'it' : 'them'} are replaced; undo puts them back.`)),
+        h('span', {}, h('b', {}, `${them} on your pages ${others === 1 ? 'has' : 'have'} a different style`), h('small', {}, `Bring ${others === 1 ? 'it' : 'them'} in line with ${name(ws, wg)}. Colors you picked yourself on ${others === 1 ? 'it' : 'them'} are replaced; undo puts them back.`)),
         h('button', { type: 'button', onclick: async () => {
           if (!(await confirmDialog(`Restyle ${them} to ${name(ws, wg)}?`, 'Restyle'))) return;
           restyleEverything(ws, wg);

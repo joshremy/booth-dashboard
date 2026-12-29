@@ -308,7 +308,7 @@ export function paint(el) {
   el.classList.toggle('disabled', e.disabled);
   el.classList.toggle('blink', e.blink);
   el.style.fontFamily = FONTS[st.font] || FONTS.system;
-  // style preset ("skin"): extra details beyond plain colours, see the skin-* rules in app.css
+  // style preset ("skin"): extra details beyond plain colors, see the skin-* rules in app.css
   const skin = ['analog', 'neon', 'light', 'glass'].includes(w.skin) ? w.skin : '';
   if (el._skin !== skin) { if (el._skin) el.classList.remove('skin-' + el._skin); if (skin) el.classList.add('skin-' + skin); el._skin = skin; }
   if (skin) {
@@ -324,7 +324,7 @@ export function paint(el) {
   const clip = CLIP[st.shape];
   // Liquid Glass: the widget's body is real glass that blurs and brightens whatever is behind it.
   // A filter or fade on the whole widget would cut the glass off from what's behind, so glass draws
-  // its own shadow and fades just the glass. Its rim is drawn in the border colour.
+  // its own shadow and fades just the glass. Its rim is drawn in the border color.
   const glass = skin === 'glass' && !['label', 'ndi', 'web', 'image', 'track'].includes(w.type);
   const opacity = st.opacity != null && st.opacity !== '' ? st.opacity : '';
   el.style.opacity = glass ? '' : opacity;
@@ -687,12 +687,12 @@ function paintMeter(el, face, e, st, img) {
  * survives repaints (so live updates never restart them) and only move or fade layers on the
  * graphics chip, so nothing is redrawn while they play. Every widget keeps time with the clock, so
  * page changes don't jolt them.
- *   Color Fade:   solid colour sheets cross-fading 1 → 2 → 3 → 1.
- *   Liquid Color: soft pools of the colours drifting and blending, with embossed "liquid glass"
+ *   Color Fade:   solid color sheets cross-fading 1 → 2 → 3 → 1.
+ *   Liquid Color: soft pools of the colors drifting and blending, with embossed "liquid glass"
  *                 contour ridges flowing over them.
  */
 // ---------------------------------------------------------------- page backgrounds
-// A page's background: page.background is colour 1 (unset = the canvas colour); page.bgMode picks
+// A page's background: page.background is color 1 (unset = the canvas color); page.bgMode picks
 // Solid (default), Gradient (to page.bg2, direction page.bgAngle), Color Fade or Liquid Color
 // (through page.bg2 and optional page.bg3, one round every page.bgSpeed seconds).
 export const PAGE_BG_DIRS = [['180deg', 'Top → bottom'], ['90deg', 'Left → right'], ['135deg', 'Diagonal'], ['radial', 'Glow from the middle']];
@@ -736,10 +736,10 @@ function paintAnimatedFill(body, st, clip, bw, w) {
     layer.innerHTML = '<canvas class="lq-canvas"></canvas>';
     setLiquid(layer.firstChild, liveCfg());
   } else if (mode === 'liquid') {
-    // fallback where WebGL isn't available: drifting colour pools and gliding ridges
+    // fallback where WebGL isn't available: drifting color pools and gliding ridges
     layer.className = 'w-fade w-liquid';
     layer.style.background = cols[0];
-    // pools of colour: every colour after the first, plus the first again so it keeps flowing back in
+    // pools of color: every color after the first, plus the first again so it keeps flowing back in
     const pools = [cols[1], cols[2] || cols[0], cols[1], cols[0]].map((c, i) =>
       `<i class="lq-pool lq-p${i + 1}" style="background:radial-gradient(closest-side, ${c} 0%, ${c} 35%, transparent 100%);${run('lq-drift' + (i + 1), +(secs * [1, 1.37, 0.83, 1.18][i]).toFixed(2))}"></i>`).join('');
     const ridges = `<i class="lq-ridges" style="background-image:url('${contourTexture()}');${run('lq-flow1', +(secs * 1.6).toFixed(2))}"></i>`

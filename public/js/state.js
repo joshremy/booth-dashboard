@@ -567,8 +567,8 @@ export function resolveTemplate(str) {
 }
 
 export const OPS = [
-  ['eq', '='], ['ne', '≠'], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'],
-  ['contains', 'contains'], ['truthy', 'is on / true'], ['falsy', 'is off / false'],
+  ['eq', 'is'], ['ne', 'is not'], ['truthy', 'is on'], ['falsy', 'is off'],
+  ['gt', 'is above'], ['gte', 'is at least'], ['lt', 'is below'], ['lte', 'is at most'], ['contains', 'contains'],
 ];
 function isTruthy(v) {
   if (v == null) return false;

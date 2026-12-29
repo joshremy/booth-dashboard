@@ -6,7 +6,7 @@ import { toast } from './state.js';
 import { onTrack, setTrackWatch, trackSend, cycleOverlay, refreshOverlay, overlayOf, OVERLAYS } from './ndi.js';
 
 const SHORT = { shoulders: 'Close', waist: 'Waist', full: 'Full', wide: 'Thirds' };
-// Icons drawn for these buttons (24×24, in the button's text colour).
+// Icons drawn for these buttons (24×24, in the button's text color).
 const svg = (body, w = 24) => `<svg class="trk-ico" viewBox="0 0 ${w} 24" width="${w / 24}em" height="1em" fill="currentColor" aria-hidden="true">${body}</svg>`;
 const FRAME = '<rect x="2" y="4" width="20" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/>';
 const FIGURE = (y) => `<circle cx="12" cy="${y}" r="1.6"/><path d="M10.1 ${y + 2.3}h3.8l.6 4.6h-1v4.4h-1.2v-4.4h-.6v4.4h-1.2v-4.4h-1z"/>`;
@@ -165,7 +165,7 @@ function cameraName(s, cam) {
   return cam.ndi || cam.host || '';
 }
 
-/** Outlines everyone tracking can see; the person being followed in the accent colour. */
+/** Outlines everyone tracking can see; the person being followed in the accent color. */
 function drawBoxes(el) {
   const layer = el.querySelector('.trk-boxes');
   const img = el.querySelector('.trk-img');

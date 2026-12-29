@@ -4,11 +4,11 @@
 // lines. Because the map itself keeps changing, the lines flow, merge and split into each other
 // instead of a fixed picture being moved around. Each line is a rounded ridge of glass: it varies
 // in thickness, catches a crisp highlight on the side facing the light, has a tinted rim, and casts
-// a soft shadow onto the colour beneath. The glass bends light like a lens: through it you see the
-// colour from beside it (more so toward its edges), light that passed through glows along its far
-// inside edge and is focused into a bright line in its shadow, and because each colour of light
-// bends by a different amount, its edges and glints split into thin fringes of colour.
-// Underneath, pools of the widget's 2–3 colours swirl and blend (mixed in linear light, so blends
+// a soft shadow onto the color beneath. The glass bends light like a lens: through it you see the
+// color from beside it (more so toward its edges), light that passed through glows along its far
+// inside edge and is focused into a bright line in its shadow, and because each color of light
+// bends by a different amount, its edges and glints split into thin fringes of color.
+// Underneath, pools of the widget's 2–3 colors swirl and blend (mixed in linear light, so blends
 // stay luminous instead of muddy) and drift the other way from the glass, so the two layers have
 // depth. A broad, slow sheen of light passes over the glass.
 //
@@ -28,9 +28,9 @@ uniform vec2 uSize;     // widget size in widget pixels
 uniform float uUnit;    // pattern scale: widget px per pattern unit (bigger on big widgets, so pages stay calm)
 uniform float uTime;
 uniform float uSeed;
-uniform float uN;       // number of colours (2 or 3)
+uniform float uN;       // number of colors (2 or 3)
 uniform float uVig;     // edge darkening: 1 for a page background, less for a widget
-uniform vec3 uC1, uC2, uC3; // linear-light colours
+uniform vec3 uC1, uC2, uC3; // linear-light colors
 
 // 3-D simplex noise with its exact slope (Ashima Arts / Stefan Gustavson, MIT licence) — notice in NOTICE.md
 vec3 mod289(vec3 x){return x-floor(x*(1./289.))*289.;}
@@ -65,7 +65,7 @@ const vec2 LD = vec2(-.53, .85);   // light from the top-left (y points up here)
 const vec3 L = vec3(-.42, .67, .61); // the same light, tilted toward the viewer
 const vec3 H = vec3(-.2342, .3735, .8976); // halfway between the light and the viewer
 
-// the colour pools at a point, from its two swirl values
+// the color pools at a point, from its two swirl values
 vec3 pool(float a, float b){
   vec3 c = mix(uC1, uC2, smoothstep(-.5, .6, a));
   if (uN > 2.5) c = mix(c, uC3, smoothstep(-.2, .7, b) * .9);
@@ -124,17 +124,17 @@ void main(){
   float aa = .75 / uPx;
   float ld = dot(LD, dir);                          // how squarely the light crosses this ridge
 
-  // ---- the colour underneath (drifts the other way, swirled by the same currents)
+  // ---- the color underneath (drifts the other way, swirled by the same currents)
   vec2 pc = p * .42 + q * .3 + vec2(-.035, .022) * t;
   vec3 g1, g2;
   float n1 = snoise(vec3(pc + 20., t * .16 + s), g1);
   float n2 = snoise(vec3(pc * .9 - 15., t * .14 + s + 7.), g2);
-  // how those swirls change per widget px, so the glass can show the colour from beside it
+  // how those swirls change per widget px, so the glass can show the color from beside it
   vec2 J1 = (.42 * g1.xy + .3 * (g1.x * dqx + g1.y * dqy)) / uUnit;
   vec2 J2 = .9 * (.42 * g2.xy + .3 * (g2.x * dqx + g2.y * dqy)) / uUnit;
   float shade = 1. + clamp(dot(grad * uUnit, LD) * .07, -.14, .14); // soft hills catch the light, hollows fall into shade
   vec3 col = pool(n1, n2) * shade;
-  vec3 hue = col / max(max(col.r, col.g), max(col.b, .002)); // the local colour at full brightness
+  vec3 hue = col / max(max(col.r, col.g), max(col.b, .002)); // the local color at full brightness
 
   // a broad band of light sweeping slowly across the glass
   vec2 uv = px / max(uSize.x, uSize.y);
@@ -143,19 +143,19 @@ void main(){
   // ---- soft shadow cast by the raised glass, offset away from the light
   float shd = abs(gs + ld * 3.4);
   float shadow = (1. - smoothstep(W * .4, W + 7., shd)) * keepShadow;
-  // ...with the light the bead gathers focused into a bright line inside it, split into colour
+  // ...with the light the bead gathers focused into a bright line inside it, split into color
   float cz = gs + ld * (W * 1.05 + 2.4);
   vec3 cr = (vec3(cz) + vec3(.35, 0., -.35) * ld * (W * .5 + .6)) / (W * .4 + .6);
   vec3 caustic = exp(-cr * cr) * abs(ld) * keepShadow;
 
   // ---- the glass ridge: a rounded bead, lit from the top-left. Glass bends light, and bends each
-  // colour a little differently: looking through the bead you see the colour from beside it (more
-  // and more toward its edges), its edges split into thin fringes of colour, and its glints break
+  // color a little differently: looking through the bead you see the color from beside it (more
+  // and more toward its edges), its edges split into thin fringes of color, and its glints break
   // into a tiny spectrum. Red, green and blue are each worked out with their own bend.
   vec3 k = vec3(-1., 0., 1.);                       // red bends least, blue most
   vec3 Wc = W * (1. + k * .1);
   vec3 gc = vec3(gs) + k * ld * W * .26;
-  vec3 cov = (1. - smoothstep(Wc - aa, Wc + aa, abs(gc))) * keep; // how much of this pixel is glass, per colour
+  vec3 cov = (1. - smoothstep(Wc - aa, Wc + aa, abs(gc))) * keep; // how much of this pixel is glass, per color
   vec3 oc = clamp((vec3(gs) + k * ld * W * .06) / max(W * (1. + k * .03), 1e-3), -1., 1.); // glints split far less
   vec4 lr = bead(oc.r, dir), lg = bead(oc.g, dir), lb = bead(oc.b, dir);
   vec3 diff = vec3(lr.x, lg.x, lb.x), spec = vec3(lr.y, lg.y, lb.y), rim = vec3(lr.z, lg.z, lb.z), thru = vec3(lr.w, lg.w, lb.w);
@@ -168,7 +168,7 @@ void main(){
   dn = dir * bc.g; lens.g = pool(n1 + dot(J1, dn), n2 + dot(J2, dn)).g;
   dn = dir * bc.b; lens.b = pool(n1 + dot(J1, dn), n2 + dot(J2, dn)).b;
   lens *= shade;
-  lens = mix(vec3(dot(lens, vec3(.2126, .7152, .0722))), lens, 1.12) * 1.06; // glass gathers colour and light
+  lens = mix(vec3(dot(lens, vec3(.2126, .7152, .0722))), lens, 1.12) * 1.06; // glass gathers color and light
 
   vec3 under = 1. - shadow * .5 * (1. - cov);
   col *= under * (1. + caustic * (1. - cov) * (.8 + .6 * sheen));
@@ -185,7 +185,7 @@ void main(){
   vec2 e = px / uSize - .5;
   col *= 1. - uVig * .5 * dot(e, e);
 
-  // back to screen colour, with a hair of static noise so dark gradients never band
+  // back to screen color, with a hair of static noise so dark gradients never band
   col = pow(max(col, 0.), vec3(1. / 2.2));
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.;
   gl_FragColor = vec4(col, 1.);
@@ -232,7 +232,7 @@ function init() {
 /** Can this device draw live Liquid Color? */
 export function liquidSupported() { return init(); }
 
-// colours are mixed and lit in linear light (so blends stay bright), then turned back for the screen
+// colors are mixed and lit in linear light (so blends stay bright), then turned back for the screen
 const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const rgb = (hex) => {
   const m = /^#?([0-9a-f]{6})/i.exec(String(hex || ''));

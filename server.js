@@ -193,7 +193,7 @@ function feedbackLoc(w) {
   }
   return l ? `${parseInt(l.page, 10)}/${parseInt(l.row, 10)}/${parseInt(l.col, 10)}` : null;
 }
-/** Other Companion buttons a widget watches the colour of (channel-strip mute/solo, status-board lights). */
+/** Other Companion buttons a widget watches the color of (channel-strip mute/solo, status-board lights). */
 function watchedLocs(w) {
   const out = [];
   const add = (l) => l && out.push(`${parseInt(l.page, 10)}/${parseInt(l.row, 10)}/${parseInt(l.col, 10)}`);

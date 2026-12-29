@@ -46,7 +46,7 @@ const screenName = (id) => {
   if (!id || id === 'all') return '';
   return knownScreens.find((x) => x.device === id)?.name || 'one screen';
 };
-/** A small coloured chip for the collapsed card: “Main”, “Service starts…”, “Lock all”. */
+/** A small colored chip for the collapsed card: “Main”, “Service starts…”, “Lock all”. */
 function stepChip(st) {
   const k = kindOf(st);
   const where = screenName(st.screen);

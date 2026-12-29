@@ -315,11 +315,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   // MARK: icon
-  /// The app icon's design in one colour: an iPad in landscape with four square buttons and two faders. The
+  /// The app icon's design in one color: an iPad in landscape with four square buttons and two faders. The
   /// buttons, the fader tracks and the caps are partly see-through, so they read lighter than the iPad's
-  /// outline. Normally a template image, so macOS colours it to match the menu bar (it keeps the see-through
+  /// outline. Normally a template image, so macOS colors it to match the menu bar (it keeps the see-through
   /// parts). When an update is available it gets a red dot in the top-right corner, like an app badge; a
-  /// template image can't hold a colour, so that version is drawn in the menu bar's own colour (white on a
+  /// template image can't hold a color, so that version is drawn in the menu bar's own color (white on a
   /// dark menu bar, black on a light one) and redrawn when the appearance changes.
   func makeMenuBarIcon(badge: Bool, dark: Bool) -> NSImage {
     let ink: NSColor = badge ? (dark ? .white : .black) : .black

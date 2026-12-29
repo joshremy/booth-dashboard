@@ -942,7 +942,7 @@ label.inline-check .info-btn { margin-left: 2px; }
 div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
 .insp-collapse { will-change: grid-template-rows; }
 
-/* Companion logo (one colour, sized like a Material icon) */
+/* Companion logo (one color, sized like a Material icon) */
 .cmp-logo { width: 20px; height: 20px; flex: none; display: block; }
 #add-tools .tb-companion .cmp-logo { opacity: .9; }
 .cmp-logo-wrap { display: inline-flex; color: var(--accent); }
@@ -1065,14 +1065,14 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
 .w-fade { position: absolute; z-index: -1; border-radius: inherit; overflow: hidden; pointer-events: none; }
 .w-fade:not(.w-liquid) i { position: absolute; inset: 0; will-change: opacity; }
 .w-fade:not(.w-liquid) i + i { opacity: 0; animation-timing-function: ease-in-out !important; }
-/* two colours: 1 → 2 → 1 */
+/* two colors: 1 → 2 → 1 */
 @keyframes w-fade2-1 { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
-/* three colours: 1 → 2 → 3 → 1 */
+/* three colors: 1 → 2 → 3 → 1 */
 @keyframes w-fade3-1 { 0% { opacity: 0; } 33.33% { opacity: 1; } 66.6% { opacity: 1; } 66.7% { opacity: 0; } 100% { opacity: 0; } }
 @keyframes w-fade3-2 { 0% { opacity: 0; } 33.33% { opacity: 0; } 66.6% { opacity: 1; } 100% { opacity: 0; } }
 
 /* ===================== Liquid Color fill ===================== */
-/* pools of colour drifting under flowing, embossed contour ridges — all transform-only */
+/* pools of color drifting under flowing, embossed contour ridges — all transform-only */
 .lq-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .w-liquid i { position: absolute; will-change: transform; animation-timing-function: ease-in-out !important; }
 .lq-pool { width: 120%; height: 120%; left: -10%; top: -10%; }
@@ -1173,8 +1173,8 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
 .sw-now-on { color: #4ade80; } .sw-now-off { color: #f87171; }
 
 /* ===================== Widget style presets (skins) ===================== */
-/* Colours come from the widget's own style settings (set by the preset); these rules add the
-   details colours can't: caps, bevels, LED segments, glows. All static — nothing here animates. */
+/* Colors come from the widget's own style settings (set by the preset); these rules add the
+   details colors can't: caps, bevels, LED segments, glows. All static — nothing here animates. */
 
 /* ---- Analog: a vintage mixing console */
 .skin-analog .w-face { isolation: isolate; }
@@ -1223,9 +1223,9 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
 .skin-light .meter-bar, .skin-light .strip-meter { box-shadow: inset 0 1px 2px rgba(15,23,42,.18); }
 
 /* ---- Liquid Glass (after Apple's Liquid Glass)
-   The glass has no colour of its own: it blurs, brightens and enriches whatever is behind it, so the
+   The glass has no color of its own: it blurs, brightens and enriches whatever is behind it, so the
    page shows through and tints it. Light catches its rim (brightest at the top-left and bottom-right
-   corners), the edge bends light inward with a faint split into colour, it floats on a soft shadow,
+   corners), the edge bends light inward with a faint split into color, it floats on a soft shadow,
    and it reacts to a touch by flexing and lighting up from the fingertip.
    Regular glass (the default) is frosted so text stays easy to read; Clear glass is barely frosted,
    for widgets over a picture or a lively background. Big panels get thicker glass, as Apple does. */
@@ -1242,7 +1242,7 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
 .skin-glass.glass.glass-clear > .w-body {
   -webkit-backdrop-filter: blur(2px) saturate(1.5) brightness(1.1); backdrop-filter: blur(2px) saturate(1.5) brightness(1.1);
   background-color: rgba(255,255,255,.015); }
-/* the rim: a hairline of light that wraps the edge, in the border colour */
+/* the rim: a hairline of light that wraps the edge, in the border color */
 .skin-glass.glass:not(.glass-clip) > .w-body::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3;
   padding: var(--glass-rim-w, 1px);
   background: conic-gradient(from 0deg,
@@ -1257,7 +1257,7 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   transition: opacity .5s; opacity: .9; }
 /* the edge bends light inward: a bright inner lip at the top-left and bottom-right, a faint cool and
-   warm fringe where the colours split, and light gathered all round the rim */
+   warm fringe where the colors split, and light gathered all round the rim */
 .skin-glass .w-face { isolation: isolate; text-shadow: 0 1px 2px rgba(0,0,0,.28); transition: transform .38s cubic-bezier(.3,1.7,.45,1), filter .18s;
   box-shadow: inset 1.5px 2px 1px -1px rgba(255,255,255,.5), inset -1.5px -2px 1px -1px rgba(255,255,255,.28),
     inset 4px 5px 7px -5px rgba(150,215,255,.38), inset -4px -5px 7px -5px rgba(255,160,215,.3),
@@ -1796,7 +1796,7 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
    Rules marked ":is(#_._._, …)" are lifted by "#_" (which matches nothing) over the standard look's
    ID-based rules, so the skin always wins; "#_._._._" marks the selected / on states, one step higher. */
 
-/* the colour words the standard look's own rules use, inside the dressed parts only (never the widgets) */
+/* the color words the standard look's own rules use, inside the dressed parts only (never the widgets) */
 .ui-skinned :is(#op-menu, .modal-back, #pagebar, .lock-screen, .ms-stage, .toast, #banner, .remote-msg) {
   --line: var(--u-line); --muted: var(--u-muted); --text: var(--u-text); --accent: var(--u-accent); --accent-2: var(--u-accent);
   color-scheme: var(--u-scheme, dark); }
@@ -2064,7 +2064,7 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
 .ui-light :is(#_._._, .choice-btn) { border-radius: 12px; border: 1px solid color-mix(in srgb, var(--c) 80%, #000); background: var(--c); color: #fff; box-shadow: 0 2px 6px rgba(15,23,42,.2); }
 .ui-light :is(#_._._, .choice-btn:not([style*="--c"])) { background: var(--u-btn); border: var(--u-btn-line); color: var(--u-btn-fg); box-shadow: var(--u-btn-shadow); }
 
-/* ---- Liquid Glass: after Apple's Liquid Glass — no colour of its own; it blurs and brightens what's
+/* ---- Liquid Glass: after Apple's Liquid Glass — no color of its own; it blurs and brightens what's
    behind it, light catches its rim, buttons are capsules that flex when touched. Regular glass is
    frosted; Clear glass barely is, with a darker dimming layer behind pop-ups so text stays readable. */
 .ui-glass {
@@ -2135,7 +2135,7 @@ div.insp-section { transition: box-shadow .2s ease, border-color .2s ease; }
   .ui-skinned { --u-btn-down-move: none; --u-round-down: none; --u-key-down-move: none; }
 }
 
-/* ---- the picker's miniatures: an "Are you sure?" pop-up and the ☰ button, over a colourful page */
+/* ---- the picker's miniatures: an "Are you sure?" pop-up and the ☰ button, over a colorful page */
 .ms-prev { position: relative; height: 72px; border-radius: 8px; overflow: hidden; pointer-events: none; }
 .ms-stage { position: absolute; left: 50%; top: 50%; width: 460px; height: 250px; transform: translate(-50%, -50%) scale(.3); color: var(--text);
   background: radial-gradient(38% 55% at 16% 28%, #7c3aed, transparent 70%), radial-gradient(34% 55% at 86% 80%, #0891b2, transparent 70%),
@@ -2313,7 +2313,7 @@ body.is-idle .lock-screen .lk-content { opacity: 0; transition: opacity .4s ease
 .ui-light .id-status { background: rgba(255,255,255,.94); color: #334155; }
 .ui-glass .id-status { background: rgba(255,255,255,.08); box-shadow: var(--u-rim); -webkit-backdrop-filter: blur(14px) saturate(1.8); backdrop-filter: blur(14px) saturate(1.8); }
 .ui-glass-clear .idle-screen { text-shadow: 0 1px 3px rgba(0,0,0,.55); }
-/* the wake-up message without its box: just the words (in the style's lettering and colour) */
+/* the wake-up message without its box: just the words (in the style's lettering and color) */
 .idle-screen.hint-plain .id-hint { background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0;
   color: var(--u-idle-date, var(--u-date, rgba(255,255,255,.88))); text-shadow: var(--u-date-ts, 0 1px 8px rgba(0,0,0,.6)); }
 .idle-screen.hint-plain .id-locked { border-left-color: currentColor; }

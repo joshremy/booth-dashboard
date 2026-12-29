@@ -2,8 +2,8 @@
 import { S, bus, mutate, currentPage, findWidget, api, toast, OPS, testRule, varValue, sendAction, setPage, feedbackLoc, actionHasLoc, uid, clone, liveOp, topPages, subpagesOf, pageParent, pageLabel, pagesInOrder, movePage, setPageParent, deletePage } from './state.js';
 import { widgetsPreview } from './templates.js';
 import { TRANSITIONS, EASINGS, DEFAULT_TRANSITION, usesDirection, liftPage, playTransition } from './transitions.js';
-import { h, variablePicker, insertAtCursor, fileToDataURL, confirmDialog, choiceDialog, iconPicker, iconPreview, modal, timeField } from './ui.js';
-import { TYPES, SHAPES, FONT_NAMES, SHAPE_CSS, WIDGET_ICONS, HOLD_STYLES, previewHold, statusOf, feedbackOn, feedbackBtnLoc, switchState, PAGE_BG_DIRS } from './widgets.js';
+import { h, contextMenu, variablePicker, insertAtCursor, fileToDataURL, confirmDialog, choiceDialog, iconPicker, iconPreview, modal, timeField } from './ui.js';
+import { TYPES, DEFAULTS, SHAPES, FONT_NAMES, SHAPE_CSS, WIDGET_ICONS, HOLD_STYLES, previewHold, statusOf, feedbackOn, feedbackBtnLoc, switchState, PAGE_BG_DIRS } from './widgets.js';
 import { deleteSelected, duplicateSelected, zOrder, align } from './editor.js';
 import { companionBrowser } from './panels.js';
 import { SKINS, presetFor, applySkin, skinOf, pageWidgetIds, setGlassVariant, newWidgetSkin, newWidgetGlass, setNewWidgetSkin, menuSkin, menuGlass, setMenuSkin, menuSkinClasses, dressMenus } from './skins.js';
@@ -92,6 +92,8 @@ function edit(w, path, value, { rerender = false } = {}) {
 
 // ---------------------------------------------------------------- field builders
 function field(label, ...inputs) {
+  // a bare slider gets a row, so its number box sits beside it
+  if (inputs.length === 1 && inputs[0]?.type === 'range') inputs[0] = h('div', { class: 'row' }, inputs[0]);
   return h('div', { class: 'field' }, h('span', {}, label), inputs.length > 1 ? h('div', { class: 'row' }, ...inputs) : inputs[0]);
 }
 function text(w, path, { placeholder = '', area = false, varBtn = true, rerender = false } = {}) {
@@ -162,25 +164,48 @@ function toHex(c) {
   if (!c || typeof c !== 'string') return '#000000';
   if (/^#[0-9a-f]{6}$/i.test(c)) return c;
   if (/^#[0-9a-f]{3}$/i.test(c)) return '#' + [...c.slice(1)].map((x) => x + x).join('');
-  if (/^#[0-9a-f]{8}$/i.test(c)) return c.slice(0, 7); // see-through colours (e.g. Liquid Glass): show the colour itself
+  if (/^#[0-9a-f]{8}$/i.test(c)) return c.slice(0, 7); // see-through colors (e.g. Liquid Glass): show the color itself
   const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/i.exec(c);
   if (m) return '#' + m.slice(1, 4).map((x) => (+x).toString(16).padStart(2, '0')).join('');
   return '#000000';
 }
 /** A collapsible section with a clear heading; opening and closing slide smoothly. */
 function section(title, open, ...body) {
-  const key = 'insp.' + String(title).replace(/\s*\(\d+\)$/, '');
+  // title: text, or { title, key, note, sw }
+  //   note(): what's set inside, shown while it's folded: text, or { warn: text } when it still needs setting up
+  //   sw: { on, set(on) }: a switch in the heading for an optional part; switched off, there's nothing to open
+  const o = typeof title === 'string' ? { title } : title;
+  const key = 'insp.' + String(o.key || o.title).replace(/\s*\(\d+\)$/, '');
   const saved = sessionStorage.getItem(key);
-  const isOpen = saved == null ? !!open : saved === '1';
-  const bodyEl = h('div', { class: 'insp-body' }, ...body);
-  const head = h('div', { class: 'insp-section-head', role: 'button', tabindex: 0 },
-    h('span', { class: 'insp-title' }, title),
+  const off = o.sw && !o.sw.on;
+  const isOpen = !off && (saved == null ? !!open : saved === '1');
+  const bodyEl = h('div', { class: 'insp-body' }, ...(off ? [] : body));
+  const noteEl = h('span', { class: 'insp-note' });
+  const drawNote = () => {
+    const n = off ? '' : o.note?.() ?? '';
+    noteEl.textContent = n?.warn || n || '';
+    noteEl.classList.toggle('warn', !!n?.warn);
+  };
+  drawNote();
+  if (o.note) liveUpdaters.push(drawNote);
+  let swEl = null;
+  if (o.sw) {
+    const i = h('input', { type: 'checkbox', checked: !!o.sw.on, 'aria-label': o.title, title: o.sw.on ? 'Turn off' : 'Turn on' });
+    i.addEventListener('change', () => { if (i.checked) sessionStorage.setItem(key, '1'); o.sw.set(i.checked); });
+    swEl = h('span', { class: 'sec-switch' }, i);
+  }
+  const head = h('div', { class: 'insp-section-head', ...(off ? {} : { role: 'button', tabindex: 0, 'aria-expanded': String(isOpen) }) },
+    h('span', { class: 'insp-title' }, o.title),
     h('span', { class: 'insp-head-tools' }),
-    h('span', { class: 'material-icons insp-chev' }, 'expand_more'));
-  const d = h('div', { class: 'insp-section' + (isOpen ? ' open settled' : '') }, head, h('div', { class: 'insp-collapse' }, bodyEl));
+    noteEl, swEl,
+    off ? null : h('span', { class: 'material-icons insp-chev' }, 'expand_more'));
+  const d = h('div', { class: 'insp-section' + (off ? ' is-off' : '') + (isOpen ? ' open settled' : '') }, head, h('div', { class: 'insp-collapse' }, bodyEl));
+  if (off) return d;
   const setOpen = (opening) => {
     if (opening === d.classList.contains('open')) return;
     sessionStorage.setItem(key, opening ? '1' : '0');
+    head.setAttribute('aria-expanded', String(opening));
+    drawNote();
     clearTimeout(d._settle);
     d.classList.remove('settled');
     if (opening) {
@@ -193,10 +218,64 @@ function section(title, open, ...body) {
   };
   const toggle = () => setOpen(!d.classList.contains('open'));
   d._setOpen = setOpen;
-  head.addEventListener('click', (e) => { if (!e.target.closest('.info-btn')) toggle(); });
-  head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  head.addEventListener('click', (e) => { if (!e.target.closest('.info-btn, .sec-switch')) toggle(); });
+  head.addEventListener('keydown', (e) => { if (e.target === head && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); } });
   return d;
 }
+
+const ic = (n) => h('span', { class: 'material-icons' }, n);
+/** A heading switch that keeps its on / off at `path`. */
+const partSwitch = (w, path, defTrue = false) => {
+  const v = getPath(w, path);
+  return { on: v === undefined ? defTrue : !!v, set: (on) => edit(w, path, on, { rerender: true }) };
+};
+/** Is this setting different from what a new widget has? */
+const changed = (w, path) => {
+  const v = getPath(w, path), d = getPath(DEFAULTS[w.type] || {}, path);
+  return v !== undefined && v !== '' && JSON.stringify(v) !== JSON.stringify(d);
+};
+/** Settings few people need, folded under the ones everybody does. A dot says something in there has been changed. */
+function more(w, label, paths, ...body) {
+  const key = `more.${w.type}.${label}`;
+  const used = paths.some((p) => changed(w, p));
+  const d = h('details', { class: 'more', open: sessionStorage.getItem(key) === '1' || undefined },
+    h('summary', {}, ic('chevron_right'), h('span', {}, label), used ? h('span', { class: 'tab-dot', title: 'Something in here has been changed' }) : null),
+    h('div', { class: 'more-body' }, ...body));
+  d.addEventListener('toggle', () => sessionStorage.setItem(key, d.open ? '1' : '0'));
+  return d;
+}
+/** One choice from a few, each with a line saying what it means. opts: [value, icon, label, what] */
+function choices(cur, opts, pick) {
+  return h('div', { class: 'opts', role: 'radiogroup' }, ...opts.map(([v, icon, label, what]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === cur), class: 'opt' + (v === cur ? ' active' : ''), onclick: () => { if (v !== cur) pick(v); } },
+    ic(icon), h('span', {}, h('b', {}, label), what ? h('small', {}, what) : null))));
+}
+/** Colors side by side, each with its name under it. list: [path, name, fallback] */
+function swatches(w, ...list) {
+  return h('div', { class: 'swatches' }, ...list.filter(Boolean).map(([path, name, fallback]) => h('label', { class: 'swatch' }, color(w, path, fallback), h('span', {}, name))));
+}
+/** Like seg(), with icons. options: [value, icon, name] */
+function iconSeg(w, path, options) {
+  const box = seg(w, path, options.map(([v, icon]) => [v, ic(icon)]));
+  [...box.children].forEach((b, i) => { b.title = options[i][2]; b.setAttribute('aria-label', options[i][2]); });
+  return box;
+}
+/** Independent on / off buttons in a row (bold, italic…). options: [path, icon, name] */
+function flags(w, ...options) {
+  return h('div', { class: 'seg' }, ...options.map(([path, icon, name]) => {
+    const b = h('button', { type: 'button', title: name, 'aria-label': name, 'aria-pressed': String(!!getPath(w, path)), class: getPath(w, path) ? 'active' : '', onclick: () => {
+      const on = !getPath(findWidget(w.id), path);
+      edit(w, path, on);
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    } }, ic(icon));
+    return b;
+  }));
+}
+const locName = (l) => {
+  if (!l) return '';
+  const t = String(S.buttons[`${l.page}/${l.row}/${l.col}`]?.text || '').replace(/\\n|\n/g, ' ').trim();
+  return t || `${l.page}/${l.row}/${l.col}`;
+};
 
 // ---------------------------------------------------------------- ⓘ info pop-ups
 let infoPop = null;
@@ -268,14 +347,14 @@ function tuckHints(container) {
       hint.replaceWith(h('div', { class: 'info-line about' }, btn, h('span', {}, 'About these settings')));
       continue;
     }
+    if (!prev && hint.parentElement?.matches('.more-body')) { hint.parentElement.previousElementSibling.append(btn); hint.remove(); continue; }
+    if (prev?.matches('.subhead')) { prev.append(btn); hint.remove(); continue; }
     if (prev) {
       const label = prev.matches('.field') ? prev.querySelector(':scope > span') : prev.matches('label.inline-check') ? prev : null;
       if (label) { label.append(btn); placed = true; }
       else if (prev.matches('.row') && !prev.querySelector('.row')) { prev.append(btn); placed = true; }
       else if (prev.matches('.seg, .choices, .chips, .grid2, .grid3, .grid4, .item-list, button, .row')) {
-        // put it on its own small line under the controls, right-aligned
-        hint.replaceWith(h('div', { class: 'info-line' }, btn));
-        continue;
+        placed = false;
       }
     }
     if (!placed) {
@@ -283,7 +362,13 @@ function tuckHints(container) {
       const tools = sec && hint.parentElement === sec.querySelector('.insp-body') && !prev ? sec.querySelector('.insp-head-tools') : null;
       if (tools) { tools.append(btn); placed = true; }
     }
-    if (!placed) { hint.replaceWith(h('div', { class: 'info-line' }, btn)); continue; }
+    if (!placed) {
+      // no label to sit beside: the "More" line or section it's in explains itself instead
+      const inMore = hint.closest('.more-body, .item-body, .rule, .action-card');
+      const tools = inMore ? (inMore.matches('.more-body') ? inMore.previousElementSibling : null) : hint.closest('.insp-section')?.querySelector('.insp-head-tools');
+      if (tools && !tools.querySelector('.info-btn')) { tools.append(btn); placed = true; }
+    }
+    if (!placed) { hint.replaceWith(h('div', { class: 'info-line about' }, btn, h('span', {}, 'About this'))); continue; }
     hint.remove();
   }
 }
@@ -306,17 +391,16 @@ export function locEditor(w, path, { test = 'press' } = {}) {
   if (!getPath(w, path)) setPath(w, path, { page: 1, row: 0, col: 0 });
   // a live picture of the Companion button this presses (its real look, feedbacks included)
   const tile = h('div', { class: 'loc-tile' });
-  const where = h('div', { class: 'loc-where' });
+  const where = h('b', { class: 'loc-where' });
   const state = h('div', { class: 'loc-state muted small' });
-  const preview = h('div', { class: 'loc-preview' }, tile, h('div', { class: 'loc-info' }, where, state));
   let fetched = null; // a picture fetched for a button the dashboard isn't watching yet
   const draw = () => {
     const l = loc();
     const key = `${l.page}/${l.row}/${l.col}`;
     const st = S.buttons[key] || (fetched?.key === key ? fetched.st : null);
-    where.innerHTML = `Companion button <b>${l.page}/${l.row}/${l.col}</b>`;
     const text = st?.text != null ? String(st.text).replace(/\\n/g, '\n').replace(/\s*\n\s*/g, ' ').trim() : '';
-    tile.title = text;
+    where.textContent = text || `Button ${key}`;
+    where.title = text;
     if (st?.image) {
       tile.className = 'loc-tile';
       tile.style.background = '';
@@ -324,12 +408,12 @@ export function locEditor(w, path, { test = 'press' } = {}) {
       tile.append(h('img', { src: st.image, alt: text, draggable: false }));
       state.innerHTML = '<span class="loc-live"></span>Live';
     } else if (st && (st.color || text)) {
-      // no picture: the button's own colour and text
+      // no picture: the button's own color and text
       tile.className = 'loc-tile text';
       tile.style.background = st.color || '#000';
       tile.style.color = st.textColor || '#fff';
       tile.textContent = text || '';
-      state.textContent = 'Live (no picture available)';
+      state.innerHTML = '<span class="loc-live"></span>Live';
     }
     return !!st;
   };
@@ -372,15 +456,14 @@ export function locEditor(w, path, { test = 'press' } = {}) {
       clearTimeout(timer);
       timer = setTimeout(refresh, 300);
     });
-    return h('label', { class: 'field' }, h('span', {}, label), input);
+    return h('label', { class: 'loc-num' }, h('span', {}, label), input);
   };
-  const browse = h('button', { onclick: (e) => { e.preventDefault(); companionBrowser({ current: loc(), onPick: (l) => { edit(w, path, { page: l.page, row: l.row, col: l.col }); render(); } }); } }, 'Browse Companion…');
-  const testBtn = h('button', { title: 'Send this to Companion now', onclick: (e) => { e.preventDefault(); sendAction({ type: test, loc: loc() }).then((ok) => ok && toast(`Sent ${test} to ${loc().page}/${loc().row}/${loc().col}`)); } }, 'Test');
+  const browse = h('button', { type: 'button', class: 'loc-pick', title: 'Pick from your Companion pages', onclick: () => companionBrowser({ current: loc(), onPick: (l) => { edit(w, path, { page: l.page, row: l.row, col: l.col }); render(); } }) }, 'Choose…');
+  const testBtn = h('button', { type: 'button', class: 'icon-btn', title: 'Try it: send this to Companion now', 'aria-label': 'Try it now', onclick: () => { sendAction({ type: test, loc: loc() }).then((ok) => ok && toast(`Sent ${test} to ${loc().page}/${loc().row}/${loc().col}`)); } }, ic('play_arrow'));
+  const preview = h('div', { class: 'loc-preview' }, tile, h('div', { class: 'loc-info' }, where, state), browse, testBtn);
   refresh();
-  return h('div', { class: 'field' },
-    h('div', { class: 'grid3' }, mk('page', 'Page', 1), mk('row', 'Row', 0), mk('col', 'Column', 0)),
-    preview,
-    h('div', { class: 'row' }, browse, testBtn));
+  return h('div', { class: 'field loc' }, preview,
+    h('div', { class: 'loc-nums' }, mk('page', 'Page', 1), mk('row', 'Row', 0), mk('col', 'Col', 0)));
 }
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -464,7 +547,7 @@ function pageInspector() {
   return h('div', {},
     h('div', { class: 'page-insp-head' }, icon('web'), h('b', {}, 'Page'), h('span', { class: 'muted' }, '· ' + pageLabel(page))),
     h('div', { class: 'page-tip' }, page.widgets.length ? 'Click a widget to edit it. These settings are for the page itself.' : 'Nothing on this page yet: add widgets from the left.'),
-    section('Name and place', true,
+    section({ title: 'Name and place' }, true,
       field('Page name', name),
       home,
       field('Subpage of', under),
@@ -473,11 +556,11 @@ function pageInspector() {
         h('button', { disabled: idx <= 0, onclick: () => movePage(page, -1) }, icon('chevron_left'), 'Move left'),
         h('button', { disabled: idx < 0 || idx === sibs.length - 1, onclick: () => movePage(page, 1) }, 'Move right', icon('chevron_right'))),
       !parent ? h('button', { onclick: () => document.getElementById('btn-add-subpage').click() }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'subdirectory_arrow_right'), ' Add a subpage…') : null),
-    section('Background', true, ...pageBgControls(page)),
+    section({ title: 'Background', key: 'page background', note: () => ({ gradient: 'Gradient', fade: 'Fade', liquid: 'Liquid' }[page.bgMode] || 'Solid') }, true, ...pageBgControls(page)),
     transitionSection(page),
     h('div', { class: 'page-actions' },
       h('button', { class: 'save-preset', disabled: !page.widgets.length, title: page.widgets.length ? 'Saves this layout (widgets, looks and actions) so you can start new pages from it under “Add page”' : 'Add some widgets first', onclick: () => savePresetDialog(page) },
-        icon('bookmark_add'), 'Save as preset…'),
+        icon('bookmark_add'), 'Save preset…'),
       h('button', { class: 'danger', disabled: pages.length < 2, onclick: async () => {
         const msg = kids.length ? `Delete page “${page.name}” and all its widgets? Its ${kids.length} subpage${kids.length === 1 ? '' : 's'} will become normal pages.` : `Delete page “${page.name}” and all its widgets?`;
         if (!(await confirmDialog(msg, 'Delete', true))) return;
@@ -543,7 +626,7 @@ export function menuStylePicker(rerender) {
   return h('div', { class: 'style-picker' }, grid, kind, field('Preview', tries),
     h('div', { class: 'hint keep' }, 'Dresses Operate mode’s own controls on every screen in a skin: the ☰ and home buttons, the ☰ menu, the page tabs, the “Are you sure?” and option pop-ups, the lock screen and its keypad, the inactivity screen, and messages. Simple is the standard look. Your widgets keep their own style. In Edit mode you’ll see it on the ☰ button at the canvas’s top-right corner.'));
 }
-/** A miniature "Are you sure?" pop-up and ☰ button in a menu skin, over a colourful page. */
+/** A miniature "Are you sure?" pop-up and ☰ button in a menu skin, over a colorful page. */
 function menuSkinPreview(key, glass) {
   const prev = h('div', { class: 'ms-prev', 'aria-hidden': 'true' },
     h('div', { class: 'ms-stage' },
@@ -618,7 +701,7 @@ function transitionSection(page) {
       toast('Every page now uses this transition');
     } }, 'Use on all pages')));
   body.push(h('div', { class: 'hint' }, 'Plays when a screen in Operate mode switches to this page — by tab, subpage, a “Go to page” button or Automation.'));
-  return section('Page transition', false, ...body);
+  return section({ title: 'Page transition', note: () => TRANSITIONS.find(([v]) => v === t.type)?.[1] || '' }, false, ...body);
 }
 
 /** Save the current page's layout so new pages can start from it. */
@@ -711,10 +794,9 @@ function skinSection(ws, title) {
   const body = [
     grid,
     glassKind,
-    h('div', { class: 'hint' }, 'Changes colours, shape, border and typeface; text, icons and pictures stay. Undo (⌘Z) puts it back.'),
     h('button', { class: 'linkish', type: 'button', onclick: () => bus.emit('settings', 'styles') }, 'Set the style for the whole dashboard'),
   ];
-  return section(title, false, ...body);
+  return section({ title, key: 'own style', note: () => (cur.size === 1 ? SKINS.find((x) => cur.has(x[0]))[1] : 'Mixed') }, false, ...body);
 }
 function pickSkin(title) {
   return new Promise((resolve) => {
@@ -739,7 +821,7 @@ function multiInspector(sel) {
       h('div', { class: 'grid2' }, b('dist-h', 'horizontal_distribute', 'Space across', 'Distribute horizontally'), b('dist-v', 'vertical_distribute', 'Space down', 'Distribute vertically')),
       b('same-size', 'aspect_ratio', 'Make the same size', 'Make all the size of the first selected'),
       h('div', { class: 'grid2' }, h('button', { class: 'ib', onclick: () => zOrder('front') }, ic('flip_to_front'), 'To front'), h('button', { class: 'ib', onclick: () => zOrder('back') }, ic('flip_to_back'), 'To back'))),
-    section('Colours', true,
+    section('Colors', true,
       quickStyle(sel, 'style.bg', 'Background'),
       quickStyle(sel, 'style.fg', 'Text')),
     skinSection(sel, 'A different style for these'),
@@ -753,8 +835,8 @@ function quickStyle(sel, path, label) {
 
 const TABS = [
   ['function', 'Function', 'What it does'],
-  ['look', 'Appearance', 'Text, icon, colours, shape and picture'],
-  ['feedback', 'Feedback', 'How it changes with Companion: live looks and variable rules'],
+  ['look', 'Appearance', 'Text, icon, colors, shape and picture'],
+  ['feedback', 'Feedback', 'How it changes with Companion: live looks, or by itself with a variable'],
 ];
 // Picking a widget always starts on Function; the tab then stays put while that widget is selected.
 let curTab = 'function', tabFor = null, nextTab = null;
@@ -773,7 +855,7 @@ function widgetInspector(w) {
   const ic = (n) => h('span', { class: 'material-icons' }, n);
   const header = h('div', { class: 'insp-head' },
     h('span', { class: 'material-icons type-ico' }, WIDGET_ICONS[t]),
-    h('div', { class: 'insp-title' }, name, h('small', {}, TYPES[t])),
+    h('div', { class: 'insp-title' }, name, layerName(w) === TYPES[t] ? null : h('small', {}, TYPES[t])),
     h('button', { class: 'icon-btn', title: 'Duplicate (⌘D)', 'aria-label': 'Duplicate', onclick: duplicateSelected }, ic('content_copy')),
     h('button', { class: 'icon-btn danger-ghost', title: 'Delete (⌫)', 'aria-label': 'Delete', onclick: deleteSelected }, ic('delete')));
 
@@ -781,24 +863,26 @@ function widgetInspector(w) {
   const tabs = {
     look: [
       t === 'image' ? imageSection(w) : null,
+      t === 'strip' ? stripNameSection(w) : null, t === 'strip' ? stripButtonLooks(w) : null,
       textSection(w),
       t === 'button' ? iconSection(w) : null,
-      t === 'strip' ? stripNameSection(w) : null, t === 'strip' ? stripButtonLooks(w) : null,
       styleSection(w),
       t !== 'image' ? imageSection(w) : null,
       skinSection([w], 'A different style for this one'),
     ],
     function: [
-      LABEL_FIRST.includes(t) ? field(t === 'ndi' ? 'Name shown on the video' : t === 'button' ? 'Text on the button' : 'Label', text(w, 'label', { area: t === 'button' })) : null,
+LABEL_FIRST.includes(t) ? h('div', { class: 'insp-lead' },
+        field(t === 'ndi' ? 'Name shown on the video' : t === 'button' ? 'Text on the button' : t === 'strip' ? 'Channel name' : 'Label', text(w, 'label', { area: t === 'button' })),
+        t === 'button' && w.actions?.some(actionHasLoc) ? h('button', { type: 'button', class: 'linkish', onclick: () => {
+          const l = findWidget(w.id).actions.find(actionHasLoc).loc;
+          edit(w, 'label', `$(internal:b_text_${l.page}_${l.row}_${l.col})`, { rerender: true });
+        } }, 'Use the Companion button’s own text') : null) : null,
       t === 'ndi' ? ndiSection(w) : null,
       t === 'joystick' || t === 'zoom' ? ptzSection(w) : null,
       ...(t === 'button' ? buttonFunction(w) : []),
-      t === 'ndi' ? actionSection(w) : null,
+      t === 'ndi' ? actionSection(w, { open: false, none: 'Changes the overlay', empty: 'Tapping the video steps through its overlays: thirds, histogram, both. Add an action to do something else instead.' }) : null,
       t === 'switch' ? switchSection(w) : null,
-      t === 'switch' ? actionSection(w, { path: 'onActions', title: 'When switched ON', empty: 'Nothing happens when switched on yet.', hint: 'Runs top to bottom when someone flips the switch to its ON side — e.g. press a Companion button or set a variable.' }) : null,
-      t === 'switch' ? actionSection(w, { path: 'offActions', title: 'When switched OFF', empty: 'Nothing happens when switched off yet.', hint: 'Runs top to bottom when someone flips the switch to its OFF side.' }) : null,
-      // channel strip: the fader (with its summary) first, then meter / mute / solo
-      t === 'fader' || t === 'dial' || t === 'strip' ? controlSection(w) : null,
+      ...(t === 'fader' || t === 'dial' ? (({ main, fine }) => [main, ...fine])(controlSections(w)) : []),
       t === 'strip' ? stripSection(w) : null,
       t === 'meter' ? meterSection(w) : null,
       t === 'status' ? statusSection(w) : null,
@@ -843,7 +927,7 @@ function slider(w, path, label, min, max, step, def, unit = '', { rerender = fal
   r.addEventListener('input', () => { edit(w, path, parseFloat(r.value), { rerender }); show(); });
   r.addEventListener('dblclick', () => { edit(w, path, undefined, { rerender }); r.value = def; show(); });
   show();
-  return h('div', { class: 'field' }, h('span', {}, label), h('div', { class: 'row' }, r, val));
+  return h('div', { class: 'field slide' }, h('span', {}, label), h('div', { class: 'row' }, r, val));
 }
 function resetBtn(w, keys, label = 'Reset') {
   return h('button', { class: 'reset-btn', onclick: () => {
@@ -857,46 +941,34 @@ function subhead(text) { return h('div', { class: 'subhead' }, text); }
 function textSection(w) {
   const t = w.type;
   const st = w.style || (w.style = {});
-  const what = t === 'panel' ? 'Title' : t === 'label' ? 'Text' : t === 'ndi' ? 'Name shown on the video' : t === 'image' ? 'Caption (optional)' : 'Label';
-  const body = [
-    field(what, text(w, 'label', { area: t === 'button' || t === 'label' })),
-    h('div', { class: 'hint' }, 'Insert live values with ', h('code', {}, '$(connection:variable)'), '.'),
-  ];
-  if (t === 'button') {
-    body.push(h('button', { onclick: () => {
-      const l = (w.actions || []).find(actionHasLoc)?.loc;
-      if (!l) return toast('Set a Companion button location first');
-      edit(w, 'label', `$(internal:b_text_${l.page}_${l.row}_${l.col})`, { rerender: true });
-    } }, 'Use the Companion button’s live text'));
-  }
-  body.push(subhead('Font'));
+  const what = t === 'panel' ? 'Title' : t === 'label' ? 'Text' : t === 'image' ? 'Caption (optional)' : 'Label';
+  const body = [];
+  if (!LABEL_FIRST.includes(t)) body.push(field(what, text(w, 'label', { area: t === 'label' })));
+  if (t === 'label') body.push(h('div', { class: 'hint keep' }, 'Tap $( ) to put a live Companion value in the text.'));
   body.push(field('Typeface', select(w, 'style.font', FONT_NAMES.map((f) => [f, f[0].toUpperCase() + f.slice(1)]))));
-  body.push(field('Colour / size', color(w, 'style.fg'), number(w, 'style.fontSize', { min: 6, max: 300 })));
-  body.push(h('div', { class: 'row wrap' }, check(w, 'style.bold', 'Bold'), check(w, 'style.italic', 'Italic'), check(w, 'style.uppercase', 'ALL CAPS')));
+  body.push(h('div', { class: 'type-row' },
+    h('label', { class: 'field' }, h('span', {}, 'Size'), number(w, 'style.fontSize', { min: 6, max: 300 })),
+    h('label', { class: 'field' }, h('span', {}, 'Color'), color(w, 'style.fg')),
+    field('Weight', flags(w, ['style.bold', 'format_bold', 'Bold'], ['style.italic', 'format_italic', 'Italic'], ['style.uppercase', 'text_fields', 'All capitals']))));
   const full = t === 'button' || t === 'label';
-  if (full || t === 'panel') {
-    body.push(field('Alignment', seg(w, 'style.align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])));
-    if (t !== 'panel') body.push(field('Vertical', seg(w, 'style.valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']])));
-  }
+  const across = () => iconSeg(w, 'style.align', [['left', 'format_align_left', 'Left'], ['center', 'format_align_center', 'Center'], ['right', 'format_align_right', 'Right']]);
+  if (full) body.push(field('Where it sits', across(), iconSeg(w, 'style.valign', [['top', 'vertical_align_top', 'Top'], ['middle', 'vertical_align_center', 'Middle'], ['bottom', 'vertical_align_bottom', 'Bottom']])));
+  else if (t === 'panel') body.push(field('Where it sits', across()));
   if (full) {
-    body.push(subhead('Position & transform'));
-    body.push(h('div', { class: 'grid2' },
-      slider(w, 'style.labelX', 'Move left / right', -50, 50, 1, 0, '%'),
-      slider(w, 'style.labelY', 'Move up / down', -50, 50, 1, 0, '%')));
-    body.push(h('div', { class: 'grid2' },
+    const keys = ['labelX', 'labelY', 'labelScale', 'labelRotate', 'letterSpacing', 'lineHeight', 'labelOpacity', 'textOutline', 'textOutlineColor', 'textShadow', 'labelBg', 'labelBgColor', 'labelBgOpacity'];
+    body.push(more(w, 'Position and effects', keys.map((k) => 'style.' + k),
+      slider(w, 'style.labelX', 'Left / right', -50, 50, 1, 0, '%'),
+      slider(w, 'style.labelY', 'Up / down', -50, 50, 1, 0, '%'),
       slider(w, 'style.labelScale', 'Scale', 0.25, 3, 0.05, 1, '×'),
-      slider(w, 'style.labelRotate', 'Rotation', -180, 180, 1, 0, '°')));
-    body.push(subhead('Spacing & effects'));
-    body.push(h('div', { class: 'grid2' },
-      slider(w, 'style.letterSpacing', 'Letter spacing', -3, 20, 0.5, 0, 'px'),
-      slider(w, 'style.lineHeight', 'Line height', 0.7, 2, 0.05, 1.12, '')));
-    body.push(slider(w, 'style.labelOpacity', 'Text opacity', 0.1, 1, 0.05, 1));
-    body.push(field('Outline width / colour', number(w, 'style.textOutline', { min: 0, max: 12, step: 0.5, placeholder: '0' }), color(w, 'style.textOutlineColor')));
-    body.push(check(w, 'style.textShadow', 'Drop shadow behind text'));
-    body.push(check(w, 'style.labelBg', 'Background behind text', { rerender: true }));
-    if (st.labelBg) body.push(field('Text background colour / opacity', color(w, 'style.labelBgColor'), range(w, 'style.labelBgOpacity', 0, 1, 0.05)));
-    body.push(resetBtn(w, ['labelX', 'labelY', 'labelScale', 'labelRotate', 'letterSpacing', 'lineHeight', 'labelOpacity', 'textOutline', 'textOutlineColor', 'textShadow', 'labelBg', 'labelBgColor', 'labelBgOpacity', 'italic', 'uppercase'], 'Reset text position & effects'));
-    body.push(h('div', { class: 'hint' }, 'Tip: double-click any slider to put it back to its default.'));
+      slider(w, 'style.labelRotate', 'Rotation', -180, 180, 1, 0, '°'),
+      slider(w, 'style.letterSpacing', 'Letter gap', -3, 20, 0.5, 0, 'px'),
+      slider(w, 'style.lineHeight', 'Line height', 0.7, 2, 0.05, 1.12, ''),
+      slider(w, 'style.labelOpacity', 'Opacity', 0.1, 1, 0.05, 1),
+      field('Outline: color and width', color(w, 'style.textOutlineColor'), number(w, 'style.textOutline', { min: 0, max: 12, step: 0.5, placeholder: 'None' })),
+      check(w, 'style.textShadow', 'Shadow behind the text'),
+      check(w, 'style.labelBg', 'Box behind the text', { rerender: true }),
+      st.labelBg ? field('Box color and opacity', color(w, 'style.labelBgColor'), range(w, 'style.labelBgOpacity', 0, 1, 0.05)) : null,
+      resetBtn(w, keys, 'Reset these')));
   }
   return section('Text', true, ...body);
 }
@@ -904,21 +976,17 @@ function textSection(w) {
 // ---------------------------------------------------------------- Content: icon
 function iconSection(w) {
   const st = w.style || (w.style = {});
-  const body = [field('Icon (Material icon or emoji)', iconField(w, 'icon'))];
+  const body = [field('Icon', iconField(w, 'icon'))];
   if (w.icon) {
     body.push(field('Placement', seg(w, 'style.iconPos', [['above', 'Above'], ['below', 'Below'], ['left', 'Left'], ['right', 'Right'], ['behind', 'Behind']], { rerender: true })));
     body.push(slider(w, 'style.iconSize', 'Size', 8, 240, 1, 34, 'px'));
-    body.push(field('Colour', color(w, 'style.iconColor', st.fg || '#ffffff'), h('button', { title: 'Use the text colour', onclick: () => edit(w, 'style.iconColor', undefined, { rerender: true }) }, 'Same as text')));
-    body.push(h('div', { class: 'grid2' },
-      slider(w, 'style.iconX', 'Move left / right', -50, 50, 1, 0, '%'),
-      slider(w, 'style.iconY', 'Move up / down', -50, 50, 1, 0, '%')));
-    body.push(h('div', { class: 'grid2' },
-      slider(w, 'style.iconRotate', 'Rotation', -180, 180, 1, 0, '°'),
-      slider(w, 'style.iconOpacity', 'Opacity', 0.05, 1, 0.05, 1)));
+    body.push(field('Color', color(w, 'style.iconColor', st.fg || '#ffffff'), h('button', { title: 'Use the text color', onclick: () => edit(w, 'style.iconColor', undefined, { rerender: true }) }, 'Same as text')));
+    body.push(slider(w, 'style.iconX', 'Left / right', -50, 50, 1, 0, '%'), slider(w, 'style.iconY', 'Up / down', -50, 50, 1, 0, '%'));
+    body.push(slider(w, 'style.iconRotate', 'Rotation', -180, 180, 1, 0, '°'), slider(w, 'style.iconOpacity', 'Opacity', 0.05, 1, 0.05, 1));
     if ((st.iconPos || 'above') !== 'behind') body.push(slider(w, 'style.iconGap', 'Gap to text', 0, 60, 1, ['left', 'right'].includes(st.iconPos) ? 8 : 2, 'px'));
     body.push(resetBtn(w, ['iconPos', 'iconSize', 'iconColor', 'iconX', 'iconY', 'iconRotate', 'iconOpacity', 'iconGap'], 'Reset icon'));
   }
-  return section('Icon', !!w.icon, ...body);
+  return section({ title: 'Icon', note: () => (findWidget(w.id)?.icon ? 'On' : 'None') }, !!w.icon, ...body);
 }
 
 // ---------------------------------------------------------------- Content: background image
@@ -953,14 +1021,10 @@ function imageSection(w) {
   if (st.image) {
     body.push(field('Fit', seg(w, 'style.imageFit', [['cover', 'Fill'], ['contain', 'Fit'], ['fill', 'Stretch']])));
     body.push(slider(w, 'style.imageScale', 'Size', 0.1, 4, 0.05, 1, '×'));
-    body.push(h('div', { class: 'grid2' },
-      slider(w, 'style.imageX', 'Move left / right', -100, 100, 1, 0, '%'),
-      slider(w, 'style.imageY', 'Move up / down', -100, 100, 1, 0, '%')));
-    body.push(h('div', { class: 'grid2' },
-      slider(w, 'style.imageRotate', 'Rotation', -180, 180, 1, 0, '°'),
-      slider(w, 'style.imageOpacity', 'Opacity', 0.05, 1, 0.05, 1)));
+    body.push(slider(w, 'style.imageX', 'Left / right', -100, 100, 1, 0, '%'), slider(w, 'style.imageY', 'Up / down', -100, 100, 1, 0, '%'));
+    body.push(slider(w, 'style.imageRotate', 'Rotation', -180, 180, 1, 0, '°'), slider(w, 'style.imageOpacity', 'Opacity', 0.05, 1, 0.05, 1));
     body.push(resetBtn(w, ['imageScale', 'imageX', 'imageY', 'imageRotate', 'imageOpacity'], 'Reset image'));
-  } else body.push(h('div', { class: 'hint' }, isImg ? 'Upload a picture or logo, or paste its web address below.' : 'A logo or picture drawn behind the text and icon.'));
+  } else body.push(h('div', { class: 'hint' }, isImg ? 'Upload a picture or logo, or paste its web address below.' : 'A logo or picture behind the text and icon.'));
   if (isImg) {
     // a picture from the web (or another device on the network) instead of an upload
     const url = h('input', { placeholder: 'https://…/logo.png', value: st.image && !String(st.image).startsWith('data:') ? st.image : '' });
@@ -971,14 +1035,14 @@ function imageSection(w) {
     });
     body.splice(1, 0, field('Or a web address', url));
   }
-  return section(isImg ? 'Image' : 'Background image', isImg || !!st.image, ...body);
+  return section({ title: isImg ? 'Image' : 'Background picture', note: () => (st.image ? 'On' : 'None') }, isImg, ...body);
 }
 
 // ---------------------------------------------------------------- icon field
 function iconField(w, path, { rerender = true } = {}) {
   const val = getPath(w, path) || '';
   const prev = iconPreview(val);
-  const input = h('input', { value: val, placeholder: 'type any emoji / text…' });
+  const input = h('input', { value: val, placeholder: 'emoji or text' });
   input.addEventListener('input', () => { edit(w, path, input.value); prev.replaceWith(iconPreview(input.value)); });
   const choose = h('button', { onclick: (e) => { e.preventDefault(); iconPicker(choose, (v) => edit(w, path, v, { rerender })); } }, 'Choose…');
   const wrap = h('div', { class: 'icon-field' }, prev, input, choose);
@@ -989,8 +1053,7 @@ function iconField(w, path, { rerender = true } = {}) {
 // ---------------------------------------------------------------- hold to run
 function holdControls(w) {
   const hold = w.holdToRun || {};
-  const out = [subhead('Hold to run'),
-    check(w, 'holdToRun.enabled', 'Operator must hold the button to run it', { rerender: true }),
+  const out = [check(w, 'holdToRun.enabled', 'Must be held down, not just tapped', { rerender: true }),
     h('div', { class: 'hint' }, 'Prevents accidental taps: the actions only run once the button has been held for the set time. Letting go early cancels.')];
   if (!hold.enabled) return out;
   if (hold.ms == null) hold.ms = 1000;
@@ -1001,29 +1064,41 @@ function holdControls(w) {
       h('span', { class: 'material-icons' }, icon), label));
   }
   out.push(field('Progress animation', cards));
-  out.push(field('Progress colour', color(w, 'holdToRun.color', '#ffffff')));
+  out.push(field('Progress color', color(w, 'holdToRun.color', '#ffffff')));
   out.push(h('div', { class: 'row wrap' }, check(w, 'holdToRun.countdown', 'Show countdown', { defTrue: true }), check(w, 'holdToRun.tag', 'Show “hold” badge', { defTrue: true, rerender: true })));
   out.push(h('button', { onclick: (e) => { e.preventDefault(); previewHold(w.id); } }, h('span', { class: 'material-icons', style: { fontSize: '16px', verticalAlign: '-3px', marginRight: '4px' } }, 'play_arrow'), 'Preview on the canvas'));
   return out;
 }
 
 // ---------------------------------------------------------------- actions (buttons)
-const ACTIONS = [
-  ['press', 'Press Companion button'],
-  ['hold', 'Hold Companion button (release on lift)'],
-  ['rotate-left', 'Rotate left (rotary action)'],
-  ['rotate-right', 'Rotate right (rotary action)'],
-  ['step', 'Jump to step…'],
-  ['setVar', 'Set a custom variable'],
-  ['toggleVar', 'Toggle a custom variable'],
-  ['page', 'Go to dashboard page'],
-  ['lock', 'Lock / unlock screens'],
-  ['delay', 'Wait (delay)'],
-  ['ptzRecall', 'PTZ camera: recall preset'],
-  ['ptzMove', 'PTZ camera: move while held'],
-  ['ptzStore', 'PTZ camera: save preset'],
-  ['ptzAutoFocus', 'PTZ camera: auto focus'],
+// What a tap can do, by what it acts on. [heading, [[type, name, icon]]]
+const ACTION_GROUPS = [
+  ['Companion', [
+    ['press', 'Press a button', 'touch_app'],
+    ['hold', 'Hold a button down', 'pan_tool_alt'],
+    ['rotate-left', 'Turn a button left', 'rotate_left'],
+    ['rotate-right', 'Turn a button right', 'rotate_right'],
+    ['step', 'Jump a button to a step', 'low_priority'],
+  ]],
+  ['Variables', [
+    ['setVar', 'Set a variable', 'data_object'],
+    ['toggleVar', 'Flip between two values', 'swap_horiz'],
+  ]],
+  ['This dashboard', [
+    ['page', 'Go to another page', 'web'],
+    ['lock', 'Lock or unlock screens', 'lock'],
+    ['delay', 'Wait a moment', 'hourglass_empty'],
+  ]],
+  ['Camera', [
+    ['ptzRecall', 'Go to a preset', 'videocam'],
+    ['ptzMove', 'Move while held', 'control_camera'],
+    ['ptzStore', 'Save a preset', 'save'],
+    ['ptzAutoFocus', 'Auto focus', 'center_focus_strong'],
+  ]],
 ];
+const actionName = (t) => ACTION_GROUPS.flatMap(([, l]) => l).find(([v]) => v === t)?.[1] || t;
+/** What a list of actions does, in a few words. */
+const actionsNote = (acts, none) => (!acts?.length ? none : acts.length > 1 ? `${acts.length} actions` : acts[0].type === 'press' ? `Presses ${locName(acts[0].loc)}` : actionName(acts[0].type));
 const PTZ_MOVES = [['up', 'Tilt up'], ['down', 'Tilt down'], ['left', 'Pan left'], ['right', 'Pan right'], ['upleft', 'Up-left'], ['upright', 'Up-right'], ['downleft', 'Down-left'], ['downright', 'Down-right'], ['zoomIn', 'Zoom in'], ['zoomOut', 'Zoom out'], ['focusNear', 'Focus near'], ['focusFar', 'Focus far']];
 // ---------------------------------------------------------------- Option Pop-Up (buttons)
 // Tapping the button asks which option to run; each option has its own list of actions.
@@ -1050,9 +1125,12 @@ function setPopup(w, on) {
 }
 function buttonFunction(w) {
   const popup = !!w.choices?.enabled;
-  const out = [tapSection(w), safetySection(w)];
-  if (popup) out.push(popupSection(w), ...(w.choices.options || []).map((o, i) => optionSection(w, i)));
-  else out.push(actionSection(w));
+  const mode = h('div', { class: 'seg' }, ...[[false, 'Just do it'], [true, 'Ask which one']].map(([on, l]) => h('button', { type: 'button', class: popup === on ? 'active' : '', title: on ? 'A pop-up lets the operator pick from options, each with its own actions' : 'The same thing every time', onclick: () => { if (popup !== on) setPopup(w, on); } }, l)));
+  const guarded = popup || w.confirm || w.holdToRun?.enabled;
+  const out = [section({ title: 'When tapped', note: () => { const x = findWidget(w.id) || w; return x.choices?.enabled ? `Asks: ${x.choices.options?.length || 0} options` : actionsNote(x.actions, 'Nothing yet'); } }, true,
+    mode, guarded ? tapFlow(w) : null, ...(popup ? popupBody(w) : actionList(w, 'actions', { empty: 'Nothing happens yet: this button only shows its text.' })))];
+  if (popup) out.push(...(w.choices.options || []).map((o, i) => optionSection(w, i)));
+  out.push(safetySection(w));
   return out;
 }
 /** A one-line picture of what a tap does, e.g.  Tap → Hold 1 s → “Which camera?” (3) → Are you sure? → Run */
@@ -1070,72 +1148,54 @@ function tapFlow(w) {
   });
   return flow;
 }
-function tapSection(w) {
+function safetyControls(w) {
   const popup = !!w.choices?.enabled;
-  const choice = (on, icon, label, sub) => h('button', { class: 'tap-mode' + (popup === on ? ' active' : ''), onclick: (e) => { e.preventDefault(); if (popup !== on) setPopup(w, on); } },
-    h('span', { class: 'material-icons' }, icon), h('b', {}, label), h('span', { class: 'muted small' }, sub));
-  return section('When tapped', true,
-    h('div', { class: 'tap-modes' },
-      choice(false, 'play_circle', 'Run actions', 'the same thing every time'),
-      choice(true, 'list_alt', 'Option pop-up', 'operator picks what runs')),
-    tapFlow(w));
+  const body = [check(w, 'confirm', popup ? 'Ask “Are you sure?” after an option is picked' : 'Ask “Are you sure?” first', { rerender: true })];
+  if (w.confirm) body.push(field('The question', text(w, 'confirmText', { placeholder: popup ? 'Run “Option name”?' : `Run “${w.label || 'Label'}”?` })));
+  return [...body, ...holdControls(w)];
 }
 function safetySection(w) {
-  const popup = !!w.choices?.enabled;
-  const body = [...holdControls(w), subhead('Are you sure?'),
-    check(w, 'confirm', popup ? 'Ask “Are you sure?” after an option is picked' : 'Ask “Are you sure?” before running', { rerender: true })];
-  if (w.confirm) body.push(field('Confirmation question', text(w, 'confirmText', { placeholder: popup ? 'Run “Option name”?' : `Run “${w.label || 'Label'}”?` })));
-  const on = [w.holdToRun?.enabled && 'hold', w.confirm && 'confirm'].filter(Boolean).length;
-  return section(`Safety${on ? ` (${on} on)` : ''}`, !!on, ...body);
+  const note = () => { const x = findWidget(w.id) || w; return [x.confirm && 'Asks first', x.holdToRun?.enabled && 'Hold to run'].filter(Boolean).join(', ') || 'Runs right away'; };
+  return section({ title: 'Safety', note }, false, ...safetyControls(w));
 }
-function popupSection(w) {
-  const c = w.choices || {};
-  const body = [
-    h('div', { class: 'hint' }, 'The operator picks from several options — e.g. “Which camera?” → Cam 1 / Cam 2 / Wide. Each option runs its own actions (set below); Cancel runs nothing.'),
-  ];
-  {
-    const opts = c.options || [];
-    body.push(field('Pop-up question', text(w, 'choices.title', { varBtn: false, placeholder: w.label || 'Choose an option' })));
-    body.push(h('div', { class: 'row' },
-      h('button', { onclick: () => {
-        mutate(() => { const fw = findWidget(w.id); (fw.choices.options ||= []).push({ id: uid('o'), label: `Option ${fw.choices.options.length + 1}`, actions: [] }); }, { source: 'inspector' });
+function popupBody(w) {
+  const opts = w.choices?.options || [];
+  return [
+    field('The question it asks', text(w, 'choices.title', { varBtn: false, placeholder: w.label || 'Choose an option' })),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'ib', onclick: () => {
+        const id = uid('o');
+        sessionStorage.setItem('insp.option ' + id, '1'); // a new one opens, ready to set up
+        mutate(() => { const fw = findWidget(w.id); (fw.choices.options ||= []).push({ id, label: `Option ${fw.choices.options.length + 1}`, actions: [] }); }, { source: 'inspector' });
         render();
-      } }, '＋ Add option'),
-      h('button', { title: 'See the pop-up as operators will (nothing runs)', disabled: !opts.length, onclick: async () => {
+      } }, ic('add'), 'Add an option'),
+      h('button', { type: 'button', class: 'ib', title: 'See the pop-up as operators will (nothing runs)', disabled: !opts.length, onclick: async () => {
         const fw = findWidget(w.id);
         const i = await choiceDialog(fw.choices.title || fw.label || 'Choose an option', fw.choices.options.map((o) => ({ label: o.label, color: o.color })));
-        toast(i == null ? 'Cancelled — nothing would run' : `“${fw.choices.options[i].label}” would run ${fw.choices.options[i].actions?.length || 0} action(s)`);
-      } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'visibility'), ' Preview pop-up')));
-    if (!opts.length) body.push(h('div', { class: 'hint keep' }, 'Add at least one option — until then, the button runs nothing.'));
-  }
-  return section(`Option Pop-Up (${(c.options || []).length})`, true, ...body);
+        toast(i == null ? 'Cancelled: nothing would run' : `“${fw.choices.options[i].label}” would run ${fw.choices.options[i].actions?.length || 0} action(s)`);
+      } }, ic('visibility'), 'Preview')),
+    h('div', { class: 'hint keep' }, opts.length ? 'Each option has its own actions below.' : 'Add at least one option: until then, the button runs nothing.'),
+  ];
 }
 function optionSection(w, i) {
   const o = w.choices.options[i];
   const n = w.choices.options.length;
-  const move = (d, icon, tip) => h('button', { title: tip, disabled: i + d < 0 || i + d >= n, onclick: () => {
+  const move = (d, icon, tip) => h('button', { type: 'button', class: 'icon-btn', title: tip, 'aria-label': tip, disabled: i + d < 0 || i + d >= n, onclick: () => {
     mutate(() => { const os = findWidget(w.id).choices.options; const [x] = os.splice(i, 1); os.splice(i + d, 0, x); }, { source: 'inspector' });
     render();
-  } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, icon));
-  const remove = h('button', { class: 'danger', title: 'Remove this option', onclick: async () => {
+  } }, ic(icon));
+  const remove = h('button', { type: 'button', class: 'icon-btn danger-ghost', title: 'Remove this option', 'aria-label': 'Remove this option', onclick: async () => {
     if (o.actions?.length && !(await confirmDialog(`Remove “${o.label || 'this option'}” and its ${o.actions.length} action(s)?`, 'Remove', true))) return;
     mutate(() => findWidget(w.id).choices.options.splice(i, 1), { source: 'inspector' });
     render();
-  } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'delete'));
+  } }, ic('delete'));
   const top = [
-    field('Option name (shown on its button)', text(w, `choices.options.${i}.label`, { varBtn: false, placeholder: `Option ${i + 1}` })),
-    h('div', { class: 'row option-tools' },
-      h('label', { class: 'inline-check' }, 'Button colour', color(w, `choices.options.${i}.color`, '#334155'),
-        o.color ? h('button', { title: 'Back to the standard colour', onclick: () => edit(w, `choices.options.${i}.color`, undefined, { rerender: true }) }, 'Default') : null)),
-    h('div', { class: 'row option-tools end' }, h('span', { class: 'muted small' }, 'Move or remove this option'), move(-1, 'arrow_upward', 'Move up'), move(1, 'arrow_downward', 'Move down'), remove),
+    h('div', { class: 'name-row' }, field('Name on its button', text(w, `choices.options.${i}.label`, { varBtn: false, placeholder: `Option ${i + 1}` })),
+      h('label', { class: 'field' }, h('span', {}, 'Color'), color(w, `choices.options.${i}.color`, '#334155'))),
   ];
-  return actionSection(w, {
-    path: `choices.options.${i}.actions`,
-    title: `Option ${i + 1}: ${o.label || 'untitled'}`,
-    empty: 'Nothing happens for this option yet.',
-    hint: 'These actions run top to bottom when the operator taps this option.',
-    top,
-  });
+  const sec = actionSection(w, { path: `choices.options.${i}.actions`, title: o.label || `Option ${i + 1}`, key: `option ${o.id || i}`, empty: 'Nothing happens for this option yet.', top, open: n <= 2 });
+  sec.querySelector('.insp-body').append(h('div', { class: 'foot-tools' }, move(-1, 'arrow_upward', 'Move up'), move(1, 'arrow_downward', 'Move down'), h('span', { class: 'grow' }), o.color ? h('button', { type: 'button', class: 'linkish', onclick: () => edit(w, `choices.options.${i}.color`, undefined, { rerender: true }) }, 'Standard color') : null, remove));
+  return sec;
 }
 
 // ---------------------------------------------------------------- Switch
@@ -1154,41 +1214,47 @@ function switchSection(w) {
   };
   showNow();
   liveUpdaters.push(showNow);
-  const body = [
-    subhead('Which side it shows'),
-    field('Companion variable', varField(w, 'switch.var')),
-    field('Value that means ON', text(w, 'switch.onValue', { varBtn: false, placeholder: 'blank = any “true” value (1, true, on…)' })),
-    now,
-    h('div', { class: 'hint' }, 'The switch follows this variable, so it shows the real state even when something else changes it. Anything other than the ON value shows the OFF side. Leave it empty and each screen just remembers its last position.'),
-    subhead('Sides'),
-    field('Side names — off / on', text(w, 'switch.offLabel', { varBtn: false, placeholder: 'OFF' }), text(w, 'switch.onLabel', { varBtn: false, placeholder: 'ON' })),
-    check(w, 'switch.showLabels', 'Show the side names next to the switch', { defTrue: true }),
-    field('Direction', seg(w, 'switch.orientation', [['auto', 'Auto'], ['horizontal', 'Left ↔ right'], ['vertical', 'Down ↕ up']])),
-    subhead('Safety'),
-    check(w, 'switch.confirm', 'Ask “Are you sure?” before switching'),
-  ];
-  return section('Switch', true, ...body);
+  const x = () => (findWidget(w.id) || w).switch || {};
+  return h('div', {},
+    actionSection(w, { path: 'onActions', title: 'When switched on', empty: 'Nothing happens yet, e.g. press a Companion button.' }),
+    actionSection(w, { path: 'offActions', title: 'When switched off', empty: 'Nothing happens yet.' }),
+    section({ title: 'Show the real state', note: () => x().var || 'Not linked' }, false,
+      h('div', { class: 'hint keep' }, 'Link a variable and the switch always shows what’s really happening, even when something else changes it.'),
+      field('Variable', varField(w, 'switch.var')),
+      field('It’s on when the value is', text(w, 'switch.onValue', { varBtn: false, placeholder: 'any “on” value (1, true, on)' })),
+      now),
+    section({ title: 'Names and direction', note: () => `${x().offLabel || 'OFF'} / ${x().onLabel || 'ON'}` }, false,
+      h('div', { class: 'grid2' },
+        h('label', { class: 'field' }, h('span', {}, 'Off side'), text(w, 'switch.offLabel', { varBtn: false, placeholder: 'OFF' })),
+        h('label', { class: 'field' }, h('span', {}, 'On side'), text(w, 'switch.onLabel', { varBtn: false, placeholder: 'ON' }))),
+      check(w, 'switch.showLabels', 'Show the names', { defTrue: true }),
+      field('Direction', seg(w, 'switch.orientation', [['auto', 'Auto'], ['horizontal', 'Across'], ['vertical', 'Up and down']]))),
+    section({ title: 'Safety', note: () => (x().confirm ? 'Asks first' : 'Switches right away') }, false, check(w, 'switch.confirm', 'Ask “Are you sure?” first')));
 }
 
-function actionSection(w, { path = 'actions', title = 'Actions', hint = null, empty = 'No actions — this button only displays.', top = [] } = {}) {
+function actionList(w, path, { empty = 'Nothing happens yet.', hint = 'These run from top to bottom.' } = {}) {
   if (!Array.isArray(getPath(w, path))) setPath(w, path, []);
   const acts = getPath(w, path);
   const live = () => getPath(findWidget(w.id), path) || [];
-  const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } });
+  const list = h('div', { class: 'action-list' });
   acts.forEach((a, i) => list.append(actionCard(w, a, i, path)));
   // drag an action by its side grip to change the order
   makeSortable(list, (from, to) => {
     mutate(() => { const as = getPath(findWidget(w.id), path); const [x] = as.splice(from, 1); as.splice(to, 0, x); }, { source: 'inspector' });
     render();
   });
-  if (!acts.length) list.append(h('div', { class: 'hint' }, empty));
-  const add = h('button', { onclick: () => {
+  if (!acts.length) list.append(h('div', { class: 'hint keep' }, empty));
+  const addType = (type) => {
     const all = [...(w.actions || []), ...(w.onActions || []), ...(w.offActions || [])];
     const prev = [...all].reverse().find((a) => a.loc);
-    mutate(() => { const fw = findWidget(w.id); if (!Array.isArray(getPath(fw, path))) setPath(fw, path, []); getPath(fw, path).push({ type: 'press', loc: { ...(prev?.loc || { page: 1, row: 0, col: 0 }) } }); }, { source: 'inspector' });
+    mutate(() => { const fw = findWidget(w.id); if (!Array.isArray(getPath(fw, path))) setPath(fw, path, []); getPath(fw, path).push({ type, loc: { ...(prev?.loc || { page: 1, row: 0, col: 0 }) } }); }, { source: 'inspector' });
     render();
-  } }, '＋ Add action');
-  const test = h('button', { title: 'Run every action now', onclick: async () => {
+  };
+  const add = h('button', { type: 'button', class: 'ib', 'aria-haspopup': 'menu', onclick: () => {
+    const r = add.getBoundingClientRect();
+    contextMenu(r.left, r.bottom + 4, ACTION_GROUPS.flatMap(([g, l], i) => [i ? '-' : null, { header: g }, ...l.filter(([v]) => v !== 'ptzMove' || path === 'actions').map(([v, label, icon]) => ({ label, icon, onClick: () => addType(v) }))]));
+  } }, ic('add'), acts.length ? 'Add another' : 'Add an action');
+  const test = h('button', { type: 'button', class: 'ib', title: 'Run every action now', onclick: async () => {
     for (const a of live()) {
       if (a.type === 'page') { toast('(page change skipped while editing)'); continue; }
       if (a.type === 'lock') { toast('(screen lock skipped while testing)'); continue; }
@@ -1196,21 +1262,14 @@ function actionSection(w, { path = 'actions', title = 'Actions', hint = null, em
       if (actionHasLoc(a) && !['setVar', 'toggleVar'].includes(a.type)) await sendAction({ type: a.type === 'hold' ? 'press' : a.type, loc: a.loc, step: a.step });
     }
     toast('Test sent');
-  } }, 'Test all');
-  const body = [
-      ...top,
-      h('div', { class: 'hint' }, hint || (w.type === 'ndi'
-        ? 'Optional: what happens when someone taps the video (e.g. cut this camera to program). Leave empty for a view-only monitor.'
-        : 'Actions run top to bottom when the button is tapped — e.g. press a Companion button and then go to another dashboard page.')),
-      list,
-      h('div', { class: 'row' }, add, test),
-    ];
-  if (path === 'actions' && w.type !== 'button') {
-    // (NDI tap actions keep these here; buttons have their own Safety section)
-    body.push(...holdControls(w), subhead('Safety'), check(w, 'confirm', 'Ask “Are you sure?” before running', { rerender: true }));
-    if (w.confirm) body.push(field('Confirmation question', text(w, 'confirmText', { placeholder: 'Run “Label”?' })));
-  }
-  return section(`${title}${acts.length > 1 ? ` (${acts.length})` : ''}`, true, ...body);
+  } }, ic('play_arrow'), 'Try it');
+  return [list, h('div', { class: 'row' }, add, acts.length ? test : null), acts.length > 1 ? h('div', { class: 'hint keep' }, hint) : null];
+}
+function actionSection(w, { path = 'actions', title = 'When tapped', key, empty, top = [], open = true, none = 'Nothing yet' } = {}) {
+  const body = [...top, ...actionList(w, path, { empty })];
+  // (an NDI video's tap actions keep their safety here; buttons have their own Safety section)
+  if (path === 'actions' && w.type !== 'button' && w.actions?.length) body.push(subhead('Safety'), ...safetyControls(w));
+  return section({ title, key, note: () => actionsNote(getPath(findWidget(w.id) || w, path), none) }, open, ...body);
 }
 
 /**
@@ -1276,15 +1335,17 @@ function actionCard(w, a, i, base = 'actions') {
   const p = `${base}.${i}`;
   const n = getPath(w, base).length;
   const listOf = () => getPath(findWidget(w.id), base);
-  const typeSel = select(w, `${p}.type`, base === 'actions' ? ACTIONS : ACTIONS.filter(([v]) => v !== 'ptzMove'), { rerender: true });
+  const typeSel = h('select', { 'aria-label': 'What this step does' }, ...ACTION_GROUPS.map(([g, l]) => h('optgroup', { label: g }, ...l.filter(([v]) => v !== 'ptzMove' || base === 'actions').map(([v, name]) => h('option', { value: v }, name)))));
+  typeSel.value = a.type;
+  typeSel.addEventListener('change', () => edit(w, `${p}.type`, typeSel.value, { rerender: true }));
   // up / down buttons, alongside dragging by the side grip
   const move = (d, icon, tip) => h('button', { class: 'move-btn', title: tip, disabled: i + d < 0 || i + d >= n, onclick: (e) => {
     e.preventDefault();
     mutate(() => { const as = listOf(); const [x] = as.splice(i, 1); as.splice(i + d, 0, x); }, { source: 'inspector' });
     render();
   } }, h('span', { class: 'material-icons' }, icon));
-  const body = [h('div', { class: 'action-head' }, h('span', { class: 'num' }, String(i + 1)), typeSel,
-    h('button', { class: 'danger', title: 'Remove this action', onclick: () => { mutate(() => listOf().splice(i, 1)); render(); } }, '✕'))];
+  const body = [h('div', { class: 'action-head' }, n > 1 ? h('span', { class: 'num' }, String(i + 1)) : null, typeSel,
+    h('button', { type: 'button', class: 'icon-btn danger-ghost', title: 'Remove this action', 'aria-label': 'Remove this action', onclick: () => { mutate(() => listOf().splice(i, 1)); render(); } }, ic('close')))];
   // down the left side, in one column: ↑ button at the top, the grip to drag in the middle, ↓ button at the bottom
   // (only when there's something to reorder; the arrows are buttons, only the grip drags)
   if (n > 1) body.unshift(h('div', { class: 'action-rail' },
@@ -1294,16 +1355,16 @@ function actionCard(w, a, i, base = 'actions') {
   if (['press', 'hold', 'rotate-left', 'rotate-right', 'step'].includes(a.type)) body.push(locEditor(w, `${p}.loc`, { test: a.type === 'hold' || a.type === 'step' ? 'press' : a.type }));
   if (a.type === 'step') body.push(field('Step number', number(w, `${p}.step`, { min: 1 })));
   if (a.type === 'setVar' || a.type === 'toggleVar') {
-    body.push(field('Custom variable name (without “custom:”)', text(w, `${p}.varName`, { varBtn: false, placeholder: 'e.g. scene' })));
-    body.push(field(a.type === 'setVar' ? 'Value' : 'Value A (on)', text(w, `${p}.value`)));
-    if (a.type === 'toggleVar') body.push(field('Value B (off)', text(w, `${p}.value2`)));
+    body.push(field('Custom variable', text(w, `${p}.varName`, { varBtn: false, placeholder: 'e.g. scene' })));
+    body.push(field(a.type === 'setVar' ? 'Set it to' : 'First value (on)', text(w, `${p}.value`)));
+    if (a.type === 'toggleVar') body.push(field('Second value (off)', text(w, `${p}.value2`)));
     body.push(check(w, `${p}.thenPress`, 'Then press a Companion button', { rerender: true }));
     if (a.thenPress) body.push(locEditor(w, `${p}.loc`));
   }
   if (a.type === 'page') {
     if (a.targetPage === undefined) a.targetPage = S.dashboard.pages[0].id; // a brand-new action starts on the first page
     // "Choose a page…" = none yet (the Home screen layout's page buttons start like this)
-    body.push(field('Dashboard page', select(w, `${p}.targetPage`, [['', 'Choose a page…'], ...pagesInOrder().map((pg) => [pg.id, pageLabel(pg)])])));
+    body.push(field('Page', select(w, `${p}.targetPage`, [['', 'Choose a page…'], ...pagesInOrder().map((pg) => [pg.id, pageLabel(pg)])])));
   }
   if (a.type === 'delay') body.push(field('Wait (milliseconds)', number(w, `${p}.ms`, { min: 0, step: 50, placeholder: '500' })));
   if (a.type === 'lock') {
@@ -1317,7 +1378,7 @@ function actionCard(w, a, i, base = 'actions') {
   }
   if (a.type?.startsWith('ptz')) {
     body.push(field('NDI camera', ndiSourceSelect(w, `${p}.source`)));
-    if (a.type === 'ptzRecall' || a.type === 'ptzStore') body.push(field('Preset number (0–99, as numbered by the camera)', number(w, `${p}.preset`, { min: 0, max: 99, placeholder: '0' })));
+    if (a.type === 'ptzRecall' || a.type === 'ptzStore') body.push(field('Preset number (0 to 99)', number(w, `${p}.preset`, { min: 0, max: 99, placeholder: '0' })));
     if (a.type === 'ptzRecall') body.push(field('Move speed', range(w, `${p}.speed`, 0.05, 1, 0.05)));
     if (a.type === 'ptzMove') {
       body.push(field('Direction', select(w, `${p}.move`, PTZ_MOVES)));
@@ -1371,14 +1432,14 @@ function ptzSection(w) {
   w.ptz ||= {};
   const p = w.ptz;
   const target = p.target || 'ndi';
-  const body = [field('Controls', select(w, 'ptz.target', [
-    ['ndi', 'NDI camera directly (variable speed)'],
-    ['vars', 'Companion custom variables (speed values)'],
-    ['buttons', 'Hold Companion buttons (per direction)'],
-  ], { rerender: true }))];
-  if (t === 'zoom') body.push(field('Function', seg(w, 'ptz.function', [['zoom', 'Zoom'], ['focus', 'Focus']], { rerender: true })));
+  const body = [choices(target, [
+    ['ndi', 'videocam', 'Move an NDI camera', 'Straight to the camera, any speed'],
+    ['buttons', 'grid_view', 'Hold Companion buttons', 'One for each direction'],
+    ['vars', 'data_object', 'Set Companion variables', 'Speeds, for your own triggers'],
+  ], (v) => edit(w, 'ptz.target', v, { rerender: true }))];
+  if (t === 'zoom') body.unshift(field('Moves the', seg(w, 'ptz.function', [['zoom', 'Zoom'], ['focus', 'Focus']], { rerender: true })));
   if (target === 'ndi') {
-    body.push(field('NDI camera', ndiSourceSelect(w, 'ptz.source')));
+    body.push(field('Camera', ndiSourceSelect(w, 'ptz.source')));
     const st = h('div', { class: 'ndi-status' });
     const upd = () => {
       const s = p.source ? ptzStatus.get(findWidget(w.id)?.ptz?.source) : null;
@@ -1395,7 +1456,7 @@ function ptzSection(w) {
         h('label', { class: 'field' }, h('span', {}, 'Pan variable'), text(w, 'ptz.panVar', { varBtn: false })),
         h('label', { class: 'field' }, h('span', {}, 'Tilt variable'), text(w, 'ptz.tiltVar', { varBtn: false }))));
     } else body.push(field('Custom variable', text(w, 'ptz.varName', { varBtn: false })));
-    body.push(field('Speed range (± this value at full deflection)', number(w, 'ptz.varScale', { min: 1, max: 1000 })));
+    body.push(field('Value at full speed', number(w, 'ptz.varScale', { min: 1, max: 1000 })));
     body.push(h('div', { class: 'hint' }, t === 'joystick'
       ? 'Right / up are positive, left / down negative, 0 when released. Use these variables in your Companion PTZ actions (e.g. a trigger on variable change).'
       : 'Zoom in / near is positive, out / far negative, 0 when released.'));
@@ -1413,9 +1474,10 @@ function ptzSection(w) {
         has ? locEditor(w, `ptz.${k}`) : null));
     }
   }
-  body.push(field('Top speed', range(w, 'ptz.maxSpeed', 0.05, 1, 0.05)));
-  body.push(field('Dead zone (ignore small movements)', range(w, 'ptz.deadzone', 0, 0.4, 0.01)));
-  body.push(field('Fine control (higher = slower near the center)', range(w, 'ptz.curve', 1, 3, 0.1)));
+  const D = DEFAULTS[t]?.ptz || {};
+  const feel = [slider(w, 'ptz.maxSpeed', 'Top speed', 0.05, 1, 0.05, D.maxSpeed ?? 1),
+    slider(w, 'ptz.curve', 'Fine control', 1, 3, 0.1, D.curve ?? 1.6), h('div', { class: 'hint keep' }, 'Higher is gentler near the middle.'),
+    slider(w, 'ptz.deadzone', 'Dead zone', 0, 0.4, 0.01, D.deadzone ?? 0.08), h('div', { class: 'hint keep' }, 'How far to push before it moves.')];
   if (t === 'joystick') {
     // switching axes reshapes the widget: round pad for pan+tilt, a slot for single-axis
     const axesSeg = h('div', { class: 'seg' });
@@ -1436,14 +1498,17 @@ function ptzSection(w) {
         render();
       } }, l));
     }
-    body.push(field('Axes', axesSeg));
-    body.push(h('div', { class: 'row' }, check(w, 'ptz.invertPan', 'Invert pan'), check(w, 'ptz.invertTilt', 'Invert tilt')));
+    body.push(field('Moves', axesSeg));
+    feel.push(check(w, 'ptz.invertPan', 'Swap left and right'), check(w, 'ptz.invertTilt', 'Swap up and down'));
   } else {
-    body.push(field('Orientation', seg(w, 'ptz.orientation', [['auto', 'Auto'], ['vertical', 'Vertical'], ['horizontal', 'Horizontal']])));
-    body.push(check(w, 'ptz.invert', 'Invert direction'));
+    body.push(field('Direction', seg(w, 'ptz.orientation', [['auto', 'Auto'], ['vertical', 'Upright'], ['horizontal', 'Across']])));
+    feel.push(check(w, 'ptz.invert', 'Swap directions'));
   }
   body.push(h('div', { class: 'hint' }, 'Safety: the camera stops as soon as the finger lifts — and the dashboard computer also stops it if an iPad disconnects mid-move.'));
-  return section(t === 'joystick' ? 'PTZ joystick' : 'Zoom / focus rocker', true, ...body);
+  const P = () => (findWidget(w.id) || w).ptz || {};
+  return h('div', {},
+    section({ title: 'What it moves', note: () => (P().target === 'vars' ? 'Variables' : P().target === 'buttons' ? 'Companion buttons' : P().source || { warn: 'Needs a camera' }) }, true, ...body),
+    section({ title: 'Speed and feel', note: () => `Up to ${Math.round((P().maxSpeed ?? 1) * 100)}%` }, false, ...feel));
 }
 
 // ---------------------------------------------------------------- auto tracking
@@ -1495,7 +1560,7 @@ function trackSection(w) {
     ], { rerender: true })),
     h('div', { class: 'hint' }, 'Canon: CR-N series and other Canon PTZs (no login needed). VISCA over IP (UDP): Sony, BirdDog, Panasonic, newer PTZOptics. VISCA over TCP: PTZOptics and most budget cameras.'),
     h('div', { class: 'grid2' },
-      h('label', { class: 'field' }, h('span', {}, 'IP address'), text(w, 'track.host', { placeholder: 'e.g. 192.168.1.50', varBtn: false })),
+      h('label', { class: 'field' }, h('span', {}, 'IP address'), text(w, 'track.host', { placeholder: '192.168.1.50', varBtn: false })),
       h('label', { class: 'field' }, h('span', {}, 'Port'), number(w, 'track.port', { min: 1, max: 65535, placeholder: portDef }))),
     h('div', { class: 'hint' }, proto === 'canon'
       ? 'Leave Port empty for the usual one. A Canon lets one controller move it at a time: if Companion or the camera’s web page has control, tracking waits for it.'
@@ -1544,7 +1609,7 @@ function ndiSection(w) {
   const c = w.ndi;
   const state = h('div', { class: 'ndi-status' }, 'Looking for NDI sources…');
   const sel = h('select', {}, h('option', { value: '' }, 'Loading…'));
-  const manual = h('input', { value: c.source || '', placeholder: 'or type the exact NDI name, e.g. PC (OBS)' });
+  const manual = h('input', { value: c.source || '', placeholder: 'or type its exact name' });
   manual.addEventListener('change', () => edit(w, 'ndi.source', manual.value.trim(), { rerender: true }));
   sel.addEventListener('change', () => { if (sel.value !== '__keep') edit(w, 'ndi.source', sel.value, { rerender: true }); });
   const load = async () => {
@@ -1563,20 +1628,19 @@ function ndiSection(w) {
     } catch (e) { state.textContent = 'Could not read NDI status: ' + e.message; }
   };
   load();
-  return section('NDI video', true,
+  return section({ title: 'Video', key: 'ndi video', note: () => (c.source ? c.source : { warn: 'Needs a source' }) }, true,
     state,
     field('Source', h('div', { class: 'row' }, sel, h('button', { onclick: (e) => { e.preventDefault(); load(); } }, 'Refresh'))),
     manual,
     field('Quality', seg(w, 'ndi.preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], { rerender: true })),
     h('div', { class: 'hint' }, { low: 'Low: 640 px wide, 10 fps, uses the NDI low-bandwidth preview stream — lightest on the network and the iPad.', medium: 'Medium: 960 px wide, 20 fps — a good default for confidence monitors.', high: 'High: 1280 px wide, 30 fps — smoothest; uses more CPU and Wi-Fi.' }[c.preset || 'medium']),
-    h('div', { class: 'grid2' },
-      h('label', { class: 'field' }, h('span', {}, 'Frame rate (blank = preset)'), number(w, 'ndi.fps', { min: 1, max: 60, placeholder: 'auto' })),
-      h('label', { class: 'field' }, h('span', {}, 'Max width px (blank = preset)'), number(w, 'ndi.width', { min: 160, max: 3840, step: 10, placeholder: 'auto' }))),
-    h('div', { class: 'hint' }, 'In Operate mode, tap the video to cycle the picture overlay: off, rule of thirds, histogram, then both. (Not available while this video has tap actions.)'),
-    field('Picture fit', seg(w, 'ndi.fit', [['contain', 'Fit (letterbox)'], ['cover', 'Fill (crop)'], ['fill', 'Stretch']])),
-    check(w, 'ndi.showLabel', 'Show name on the video', { rerender: true, defTrue: true }),
-    field('Name position', select(w, 'ndi.labelPos', [['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right'], ['top-left', 'Top left'], ['top-center', 'Top center'], ['top-right', 'Top right']])),
-    h('div', { class: 'hint' }, 'Tip: for a tally border, open the Feedback tab and follow the Companion button that switches this camera.'));
+    field('Picture', seg(w, 'ndi.fit', [['contain', 'Whole'], ['cover', 'Fill'], ['fill', 'Stretch']])),
+    check(w, 'ndi.showLabel', 'Show its name', { rerender: true, defTrue: true }),
+    c.showLabel === false ? null : field('Name position', select(w, 'ndi.labelPos', [['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right'], ['top-left', 'Top left'], ['top-center', 'Top center'], ['top-right', 'Top right']])),
+    more(w, 'Exact frame rate and size', ['ndi.fps', 'ndi.width'], h('div', { class: 'grid2' },
+      h('label', { class: 'field' }, h('span', {}, 'Frames a second'), number(w, 'ndi.fps', { min: 1, max: 60, placeholder: 'Auto' })),
+      h('label', { class: 'field' }, h('span', {}, 'Width (px)'), number(w, 'ndi.width', { min: 160, max: 3840, step: 10, placeholder: 'Auto' })))),
+    h('div', { class: 'hint' }, 'For a tally border, open Feedback and match the Companion button that switches this camera.'));
 }
 
 // ---------------------------------------------------------------- Companion appearance / feedbacks
@@ -1584,17 +1648,17 @@ function companionSection(w) {
   const t = w.type;
   w.companion ||= { mode: 'off', sameAsAction: true };
   const cm = w.companion;
-  const modes = t === 'button' && t !== 'ndi'
-    ? [['off', 'Off — use my own design'], ['image', 'Show Companion’s button image (exact look + feedbacks)'], ['colors', 'Use Companion’s colors / text on my design']]
-    : [['off', 'Off — use my own design'], ['colors', 'Use Companion’s colors on my design']];
-  const body = [field('Follow the Companion button’s look', select(w, 'companion.mode', modes, { rerender: true })),
-    h('div', { class: 'hint' }, 'Mirrors the live style of a Companion button — including its feedbacks (tally, on/off, status colors…).')];
+  const body = [choices(cm.mode || 'off', [
+    ['off', 'brush', 'My own design', 'It keeps the look you gave it'],
+    t === 'button' ? ['image', 'grid_view', 'Look exactly like it', 'The Companion button’s live picture'] : null,
+    ['colors', 'palette', 'Just take its colors', t === 'ndi' ? 'E.g. a red border when this camera is live' : 'Your design, lit up like the Companion button'],
+  ].filter(Boolean), (v) => edit(w, 'companion.mode', v, { rerender: true }))];
   const sat = S.status.satellite;
-  if (sat && (sat.subscriptions === false || !sat.connected)) {
-    body.push(h('div', { class: 'loc-preview', style: { color: '#fca5a5' } }, sat.error || 'Not connected to Companion’s Satellite API (port 16622).'));
+  if (cm.mode && cm.mode !== 'off' && sat && (sat.subscriptions === false || !sat.connected)) {
+    body.push(h('div', { class: 'ndi-status bad', title: sat.error || '' }, 'Can’t get live looks from Companion yet. Check that it’s running and that Satellite is on in its settings (port 16622).'));
   }
   if (cm.mode && cm.mode !== 'off') {
-    body.push(check(w, 'companion.sameAsAction', t === 'button' ? 'Use the button from the first Companion action' : 'Use the Companion button set above', { rerender: true, defTrue: true }));
+    body.push(check(w, 'companion.sameAsAction', t === 'button' ? 'Follow the button it presses' : 'Follow the button set under Function', { rerender: true, defTrue: true }));
     if (cm.sameAsAction === false) {
       if (!cm.loc) cm.loc = { ...((w.actions || []).find((a) => a.loc)?.loc || w.control?.loc || { page: 1, row: 0, col: 0 }) };
       body.push(locEditor(w, 'companion.loc'));
@@ -1606,7 +1670,7 @@ function companionSection(w) {
       const loc = cur && feedbackLoc(cur);
       const st = loc && S.buttons[loc];
       pv.innerHTML = '';
-      if (!loc) return pv.append(h('span', { class: 'hint' }, 'Add a Companion action first (or untick the box above and pick a button).'));
+      if (!loc) return pv.append(h('span', { class: 'hint' }, 'It doesn’t press a Companion button yet. Add one under Function, or turn off the switch above and choose one.'));
       if (!st) return pv.append(h('span', { class: 'hint' }, `Waiting for Companion button ${loc}…`));
       pv.append(h('img', { src: st.image || '' }),
         h('div', { class: 'hint' }, h('div', {}, `Companion ${loc}`), h('div', {}, 'Background ', h('span', { class: 'cfb-swatch', style: { background: st.color || '#000' } }), ' ', st.color || '—'),
@@ -1617,19 +1681,18 @@ function companionSection(w) {
     body.push(pv);
     if (cm.mode === 'image') {
       body.push(field('Image fit', seg(w, 'companion.fit', [['cover', 'Fill'], ['contain', 'Fit'], ['fill', 'Stretch']])));
-      body.push(check(w, 'companion.showLabel', 'Also draw my label & icon on top', { rerender: true }));
+      body.push(check(w, 'companion.showLabel', 'Show my text and icon on top', { rerender: true }));
       body.push(h('div', { class: 'hint' }, 'Tip: a square button shows the Companion image without cropping.'));
     }
     if (cm.mode === 'colors') {
-      const targets = t === 'ndi' ? [['border', 'Border (tally)'], ['bg', 'Background'], ['none', 'Don’t use it']] : t === 'button' ? [['bg', 'Background'], ['border', 'Border'], ['none', 'Don’t use it']] : [['fill', 'Fill / value color'], ['bg', 'Background'], ['border', 'Border'], ['none', 'Don’t use it']];
-      body.push(field('Companion background color goes to', select(w, 'companion.colorTarget', targets)));
-      body.push(check(w, 'companion.useText', 'Use Companion’s text color', { defTrue: true }));
-      if (t === 'button') body.push(check(w, 'companion.useLabel', 'Use Companion’s button text as my label'));
-      body.push(check(w, 'companion.ignoreBlack', 'Keep my colors while the Companion button is black (no feedback)', { defTrue: true }));
+      const targets = t === 'ndi' ? [['border', 'Border (tally)'], ['bg', 'Background'], ['none', 'Nothing']] : t === 'button' ? [['bg', 'Background'], ['border', 'Border'], ['none', 'Nothing']] : [['fill', 'Fill'], ['bg', 'Background'], ['border', 'Border'], ['none', 'Nothing']];
+      body.push(field('Put its color on the', select(w, 'companion.colorTarget', targets)));
+      body.push(check(w, 'companion.useText', 'Use its text color', { defTrue: true }));
+      if (t === 'button') body.push(check(w, 'companion.useLabel', 'Use its text too'));
+      body.push(check(w, 'companion.ignoreBlack', 'Keep my colors while it’s black', { defTrue: true }));
     }
-    body.push(h('div', { class: 'hint' }, 'Variable rules below still apply on top of this.'));
   }
-  return section('Follow a Companion button', cm.mode && cm.mode !== 'off', ...body);
+  return section({ title: 'Match a Companion button', note: () => ({ image: 'Looks like it', colors: 'Takes its colors' }[(findWidget(w.id) || w).companion?.mode] || 'Off') }, true, ...body);
 }
 
 // ---------------------------------------------------------------- fader / dial
@@ -1671,154 +1734,133 @@ function triggerGuide(w, noun, varName) {
     h('summary', {}, h('span', { class: 'material-icons' }, 'school'), `Set up Companion to use this ${noun}`),
     h('ol', {}, ...steps.map((parts) => h('li', {}, ...parts))),
     h('div', { class: 'guide-tips' },
-      h('div', {}, h('b', {}, 'Match the range: '), 'set Min / Max in “Range & display” to the values your device expects — e.g. −90 … +10 for a console fader in dB, 0 … 100 for a percentage.'),
-      h('div', {}, h('b', {}, 'Stay in sync: '), 'to make the ', noun, ' follow changes made on the gear itself, put the device’s level variable (e.g. ', h('code', {}, '$(x32:ch_1_fader)'), ') in “Stay in sync”.'),
-      h('div', {}, h('b', {}, 'Slow device? '), 'tick “Only send when the finger lifts” above.'),
-      h('div', {}, h('b', {}, 'No trigger? '), 'instead choose “Also press a Companion button” above and give that button the device action that uses ', h('code', {}, `$(custom:${v})`), '.')));
+      h('div', {}, h('b', {}, 'Match the range: '), 'set Min / Max in “Scale” to the values your device expects — e.g. −90 … +10 for a console fader in dB, 0 … 100 for a percentage.'),
+      h('div', {}, h('b', {}, 'Follow the real level: '), 'to make the ', noun, ' follow changes made on the gear itself, put the device’s level variable (e.g. ', h('code', {}, '$(x32:ch_1_fader)'), ') in “Follow the real level”.'),
+      h('div', {}, h('b', {}, 'Slow device? '), 'turn on “Only send when I let go”, under More.'),
+      h('div', {}, h('b', {}, 'No trigger? '), 'instead choose “Then press a button”, under More, and give that button the device action that uses ', h('code', {}, `$(custom:${v})`), '.')));
 }
 
-function controlSection(w) {
+const SCALES = [
+  ['0 to 100', { min: 0, max: 100, step: 1, decimals: 0, unit: '', taper: 'linear' }],
+  ['Percent', { min: 0, max: 100, step: 1, decimals: 0, unit: '%', taper: 'linear' }],
+  ['Mixer dB', { min: -90, max: 10, step: 0.5, decimals: 1, unit: ' dB', taper: 'console' }],
+];
+/** The setup of a fader, dial or strip's fader. main: what moving it does; fine: everything that has a sensible default. */
+function controlSections(w) {
   const c = w.control;
   const isF = w.type === 'fader' || w.type === 'strip';
   const noun = isF ? 'fader' : 'dial';
   const out = c.output || 'setVar';
   const steps = c.steps || {};
-
-  // ---- plain-English summary of what this control will do
-  const summary = h('div', { class: 'ctl-summary' });
+  const C = () => (findWidget(w.id) || w).control || {};
   const varName = (c.varName || '').replace(/^custom:/, '');
-  const locTxt = (l) => (l ? `${l.page}/${l.row}/${l.col}` : '(not chosen)');
-  const lines = [];
-  if (out === 'setVar') lines.push(varName ? `Moving this ${noun} sets the Companion variable $(custom:${varName}) to a value from ${c.min ?? 0} to ${c.max ?? 100}${c.unit ? ' (' + c.unit.trim() + ')' : ''}.` : `Moving this ${noun} sets a Companion custom variable — type its name below.`);
-  if (out === 'rotate') lines.push(`Moving this ${noun} turns Companion button ${locTxt(c.loc)} — each step sends “rotate right” (up) or “rotate left” (down).`);
-  if (out === 'none') lines.push(`This ${noun} doesn’t send anything — it only displays a value.`);
-  if (out === 'setVar' && c.pressAfter && c.pressAfter !== 'none') lines.push(`Then it presses Companion button ${locTxt(c.loc)} ${c.pressAfter === 'change' ? 'after every change' : 'when you let go'}.`);
-  const fb = c.feedbackVar || (out === 'setVar' && varName ? 'custom:' + varName : '');
-  if (fb) lines.push(`When nobody is touching it, it follows $(${fb}) so it stays in sync with the gear.`);
-  if (steps.enabled) lines.push(`Step buttons on the ${steps.position || 'bottom'} ${(steps.mode || 'nudge') === 'rotate' ? `rotate Companion button ${locTxt(steps.useOwnLoc ? steps.loc : out === 'rotate' ? c.loc : null)} one step` : `nudge the value by ${steps.amount ?? (c.step || 1)}`}.`);
-  // one main sentence; the rest (follow / step buttons / press after) behind an ⓘ
-  const mainLines = lines.slice(0, out === 'setVar' && c.pressAfter && c.pressAfter !== 'none' ? 2 : 1);
-  summary.append(h('div', { class: 'ctl-summary-text' }, ...mainLines.map((l) => h('div', {}, l))));
-  if (lines.length > mainLines.length) summary.append(infoButton(lines.map((l) => h('div', { style: { marginBottom: '4px' } }, l))));
 
-  // ---- what it controls
-  const MODES = [
-    ['setVar', 'data_object', 'Variable', 'Sets a Companion custom variable.', 'Best for levels. The value goes into a custom variable that your Companion actions or triggers use.'],
-    ['rotate', 'rotate_right', 'Button', 'Turns a Companion button left / right.', 'Like a Stream Deck+ dial: each step of movement sends rotate left / right to one Companion button.'],
-    ['none', 'visibility', 'Display', 'Only shows a value.', 'Sends nothing — it just shows a value from Companion (choose it under “Stay in sync”).'],
-  ];
-  const modeSeg = h('div', { class: 'seg mode-seg' });
-  for (const [v, icon, label] of MODES) {
-    modeSeg.append(h('button', { class: out === v ? 'active' : '', onclick: (e) => { e.preventDefault(); edit(w, 'control.output', v, { rerender: true }); } },
-      h('span', { class: 'material-icons' }, icon), label));
-  }
-  const cur = MODES.find((m) => m[0] === out) || MODES[0];
-  const s1 = [modeSeg, h('div', { class: 'mode-desc' }, cur[3], infoButton(cur[4]))];
+  // ---- what moving it does
+  const s1 = [choices(out, [
+    ['setVar', 'data_object', 'Set a Companion variable', 'Best for levels'],
+    ['rotate', 'rotate_right', 'Turn a Companion button', 'Like a Stream Deck+ dial'],
+    ['none', 'visibility', 'Nothing, just show a level', 'Moves by itself, for watching only'],
+  ], (v) => edit(w, 'control.output', v, { rerender: true }))];
   if (out === 'setVar') {
-    const guideBtn = h('button', { class: 'ib small-btn', title: 'Step-by-step: make Companion use this variable', onclick: (e) => { e.preventDefault(); openTriggerGuide(w, noun, varName); } },
-      h('span', { class: 'material-icons' }, 'school'), 'Setup steps');
-    s1.push(field('Custom variable', h('div', { class: 'row' }, text(w, 'control.varName', { varBtn: false, placeholder: 'e.g. mic1_level' }), guideBtn)));
-    s1.push(h('div', { class: 'grid2 compact' },
-      h('label', { class: 'field' }, h('span', {}, 'Then press a button'), select(w, 'control.pressAfter', [['none', 'No'], ['change', 'After each change'], ['release', 'On release']], { rerender: true })),
-      h('div', { class: 'field' }, h('span', {}, 'Sending'), check(w, 'control.sendOnRelease', 'Only on release'))));
-    if (c.pressAfter && c.pressAfter !== 'none') s1.push(locEditor(w, 'control.loc'));
+    s1.push(field('Custom variable', text(w, 'control.varName', { varBtn: false, placeholder: 'e.g. mic1_level' })));
+    s1.push(h('button', { type: 'button', class: 'linkish', onclick: () => openTriggerGuide(w, noun, varName) }, 'How to use this variable in Companion'));
+    s1.push(more(w, 'More', ['control.pressAfter', 'control.sendOnRelease'],
+      check(w, 'control.sendOnRelease', 'Only send when I let go'),
+      field('Then press a button', select(w, 'control.pressAfter', [['none', 'No'], ['change', 'After each change'], ['release', 'When I let go']], { rerender: true })),
+      c.pressAfter && c.pressAfter !== 'none' ? locEditor(w, 'control.loc') : null));
   }
   if (out === 'rotate') {
     s1.push(locEditor(w, 'control.loc', { test: 'rotate-right' }));
-    s1.push(h('div', { class: 'hint' }, 'In Companion, turn on “Enable rotary actions” for that button and give it rotate-left / rotate-right actions.'));
-    if (isF) s1.push(field('Value per step', number(w, 'control.rotateStep', { min: 0, step: 'any' })));
-    else s1.push(slider(w, 'control.pxPerTick', 'Finger travel per step', 4, 60, 1, 14, 'px'));
+    s1.push(h('div', { class: 'hint keep' }, 'In Companion, that button needs “Enable rotary actions” turned on.'));
+    s1.push(more(w, 'More', ['control.rotateStep', 'control.pxPerTick'], isF ? field('Value change per turn', number(w, 'control.rotateStep', { min: 0, step: 'any' })) : slider(w, 'control.pxPerTick', 'Drag per turn', 4, 60, 1, 14, 'px')));
   }
+  const mainNote = () => { const x = C(), o = x.output || 'setVar'; return o === 'rotate' ? `Turns ${locName(x.loc)}` : o === 'none' ? 'Shows a level' : x.varName ? `Sets ${String(x.varName).replace(/^custom:/, '')}` : { warn: 'Needs a variable' }; };
 
-  // ---- range & display
-  const s2 = [
-    h('div', { class: 'grid4' },
-      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'control.min')),
-      h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'control.max')),
-      h('label', { class: 'field' }, h('span', {}, 'Step'), number(w, 'control.step', { min: 0, step: 'any' })),
-      h('label', { class: 'field' }, h('span', {}, 'Decimals'), number(w, 'control.decimals', { min: 0, max: 6 }))),
-    field('Unit shown after the value', text(w, 'control.unit', { varBtn: false, placeholder: 'e.g. dB, %' })),
-    field('Response curve', seg(w, 'control.taper', [['linear', 'Linear'], ['log', 'Logarithmic'], ['console', 'Console (dB)']], { rerender: true })),
-  ];
+  // ---- scale
   const taper = c.taper || 'linear';
-  if (taper === 'linear') s2.push(h('div', { class: 'hint' }, 'Equal movement = equal change across the whole travel.'));
-  if (taper === 'log') {
-    s2.push(h('div', { class: 'hint' }, 'Audio taper: fine control at the bottom, faster toward the top — like a volume knob.'));
-    s2.push(slider(w, 'control.taperStrength', 'Curve strength', 0.5, 4, 0.1, 2));
-  }
-  if (taper === 'console') {
-    s2.push(h('div', { class: 'hint' }, 'Mixing-desk scale: 0 dB at ¾ travel, −10 at half, −30 at ¼. Use a dB range.'));
-    s2.push(h('button', { onclick: () => {
-      mutate(() => Object.assign(findWidget(w.id).control, { min: -90, max: 10, step: 0.5, decimals: 1, unit: ' dB' }), { source: 'inspector' });
-      render();
-    } }, 'Set range to −90 … +10 dB'));
-  }
-  s2.push(h('div', { class: 'row wrap' }, check(w, 'control.showValue', 'Show the value'), isF ? check(w, 'control.ticks', 'Show scale markings', { defTrue: true }) : null));
-
-  // ---- stay in sync
-  const s3 = [
-    h('div', { class: 'hint' }, `When you aren’t touching it, the ${noun} moves to this variable’s value — so if someone changes the level on the desk, the dashboard follows.`),
-    field('Follow this variable', varField(w, 'control.feedbackVar', out === 'setVar' && varName ? `blank = custom:${varName}` : 'connection:variable')),
+  const now = { min: +(c.min ?? 0), max: +(c.max ?? 100), step: +(c.step ?? 1), decimals: +(c.decimals ?? 0), unit: (c.unit || '').trim(), taper };
+  const scale = SCALES.find(([, v]) => Object.keys(v).every((k) => (k === 'unit' ? v.unit.trim() === now.unit : v[k] === now[k])));
+  const s2 = [
+    h('div', { class: 'seg' }, ...SCALES.map((x) => h('button', { type: 'button', class: x === scale ? 'active' : '', onclick: () => { mutate(() => Object.assign(findWidget(w.id).control, x[1]), { source: 'inspector' }); render(); } }, x[0])), scale ? null : h('button', { type: 'button', class: 'active' }, 'Custom')),
+    h('div', { class: 'grid3' },
+      h('label', { class: 'field' }, h('span', {}, 'Lowest'), number(w, 'control.min')),
+      h('label', { class: 'field' }, h('span', {}, 'Highest'), number(w, 'control.max')),
+      h('label', { class: 'field' }, h('span', {}, 'Unit'), text(w, 'control.unit', { varBtn: false, placeholder: 'dB, %' }))),
+    check(w, 'control.showValue', 'Show the value'),
+    isF ? check(w, 'control.ticks', 'Show scale markings', { defTrue: true }) : null,
+    more(w, 'Steps and curve', ['control.step', 'control.decimals', 'control.taper', 'control.taperStrength'],
+      h('div', { class: 'grid2' },
+        h('label', { class: 'field' }, h('span', {}, 'Moves in steps of'), number(w, 'control.step', { min: 0, step: 'any' })),
+        h('label', { class: 'field' }, h('span', {}, 'Decimals shown'), number(w, 'control.decimals', { min: 0, max: 6 }))),
+      field('Response', seg(w, 'control.taper', [['linear', 'Even'], ['log', 'Volume'], ['console', 'Mixer']], { rerender: true })),
+      h('div', { class: 'hint keep' }, { linear: 'The same change all the way along.', log: 'Fine control at the bottom, faster at the top.', console: 'Like a mixing desk: 0 dB sits three quarters up.' }[taper]),
+      taper === 'log' ? slider(w, 'control.taperStrength', 'Strength', 0.5, 4, 0.1, 2) : null),
   ];
+
+  // ---- follow
+  const s3 = [
+    h('div', { class: 'hint keep' }, `When nobody is touching it, the ${noun} moves to this variable’s value. Pick your device’s own level and it stays right when someone moves it on the desk.`),
+    field('Follow', varField(w, 'control.feedbackVar', out === 'setVar' ? 'its own variable' : 'connection:variable')),
+  ];
+  const followNote = () => { const x = C(); return x.feedbackVar || ((x.output || 'setVar') === 'setVar' ? 'Its own variable' : { warn: 'Not set' }); };
 
   // ---- step buttons
-  const s4 = [check(w, 'control.steps.enabled', 'Show step buttons', { rerender: true }),
-    h('div', { class: 'hint' }, `Two buttons on the ${noun} for precise single steps — hold one to keep stepping.`)];
-  if (steps.enabled) {
-    s4.push(field('Where', seg(w, 'control.steps.position', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']], { rerender: true })));
-    s4.push(field('Icons', seg(w, 'control.steps.icons', [['arrows', '▲ ▼'], ['plusminus', '− +'], ['chevrons', '‹ ›'], ['rotate', '⟲ ⟳']])));
-    s4.push(field('Each press', seg(w, 'control.steps.mode', [['nudge', 'Nudges this value'], ['rotate', 'Rotates a Companion button']], { rerender: true })));
-    if ((steps.mode || 'nudge') === 'rotate') {
-      if (out === 'rotate') s4.push(check(w, 'control.steps.useOwnLoc', `Use a different button than the ${noun}’s`, { rerender: true }));
-      if (out !== 'rotate' || steps.useOwnLoc) {
-        if (!steps.useOwnLoc) steps.useOwnLoc = true;
-        s4.push(steps.loc ? locEditor(w, 'control.steps.loc', { test: 'rotate-right' }) : h('button', { onclick: () => edit(w, 'control.steps.loc', { page: 1, row: 0, col: 0 }, { rerender: true }) }, 'Choose the Companion button…'));
-      } else s4.push(h('div', { class: 'hint' }, `Uses the same Companion button as the ${noun} (${locTxt(c.loc)}).`));
-      s4.push(h('div', { class: 'hint' }, '▲ / + / › sends rotate right, ▼ / − / ‹ sends rotate left.'));
-    } else {
-      s4.push(field('Amount per press', number(w, 'control.steps.amount', { step: 'any', placeholder: String(c.step || 1) })));
+  const rot = (steps.mode || 'nudge') === 'rotate';
+  const s4 = [
+    field('Where', seg(w, 'control.steps.position', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Left'], ['right', 'Right']], { rerender: true })),
+    field('Symbols', seg(w, 'control.steps.icons', [['arrows', '▲ ▼'], ['plusminus', '− +'], ['chevrons', '‹ ›'], ['rotate', '⟲ ⟳']])),
+    field('Each press', seg(w, 'control.steps.mode', [['nudge', 'Nudges the value'], ['rotate', 'Turns a button']], { rerender: true })),
+  ];
+  if (rot) {
+    if (out === 'rotate') s4.push(check(w, 'control.steps.useOwnLoc', `Not the same button as the ${noun}`, { rerender: true }));
+    if (out !== 'rotate' || steps.useOwnLoc) {
+      if (!steps.useOwnLoc) steps.useOwnLoc = true;
+      s4.push(steps.loc ? locEditor(w, 'control.steps.loc', { test: 'rotate-right' }) : h('button', { type: 'button', onclick: () => edit(w, 'control.steps.loc', { page: 1, row: 0, col: 0 }, { rerender: true }) }, 'Choose the Companion button…'));
     }
-    s4.push(check(w, 'control.steps.repeat', 'Keep stepping while held', { defTrue: true }));
-  }
+  } else s4.push(field('By how much', number(w, 'control.steps.amount', { step: 'any', placeholder: String(c.step || 1) })));
+  s4.push(check(w, 'control.steps.repeat', 'Keep going while held', { defTrue: true }));
 
-  // ---- touch & feel
+  // ---- touch
   const s5 = [];
   if (isF) {
-    if (w.type !== 'strip') s5.push(field('Orientation', seg(w, 'control.orientation', [['auto', 'Auto'], ['vertical', 'Vertical'], ['horizontal', 'Horizontal']])));
-    s5.push(field('Touch', seg(w, 'control.touchMode', [['relative', 'Drag from anywhere'], ['jump', 'Jump to finger']])));
-    s5.push(check(w, 'control.springBack', 'Spring back when released (T-bar / joystick style)', { rerender: true }));
+    s5.push(field('Dragging', seg(w, 'control.touchMode', [['relative', 'From anywhere'], ['jump', 'Jumps to finger']])));
+    if (w.type !== 'strip') s5.push(field('Direction', seg(w, 'control.orientation', [['auto', 'Auto'], ['vertical', 'Upright'], ['horizontal', 'Across']])));
+    s5.push(check(w, 'control.springBack', 'Spring back when I let go (like a T-bar)', { rerender: true }));
     if (c.springBack) s5.push(field('Spring back to', number(w, 'control.springTo', { step: 'any' })));
   } else {
-    if (out !== 'rotate') s5.push(slider(w, 'control.dragRange', 'Drag distance for the full range', 40, 600, 10, 220, 'px'));
-    s5.push(check(w, 'control.tapPress', 'Tap the dial to press a Companion button', { rerender: true }));
+    if (out !== 'rotate') s5.push(slider(w, 'control.dragRange', 'Full turn', 40, 600, 10, 220, 'px'));
+    s5.push(check(w, 'control.tapPress', 'Tapping it presses a Companion button', { rerender: true }));
     if (c.tapPress) s5.push(locEditor(w, 'control.tapLoc'));
   }
+  const touchNote = () => { const x = C(); return isF ? [x.touchMode === 'jump' ? 'Jumps to finger' : 'Drag from anywhere', x.springBack && 'springs back'].filter(Boolean).join(', ') : x.tapPress ? `Tap presses ${locName(x.tapLoc)}` : 'Drag to turn'; };
 
-  // on a channel strip, say plainly that these sections set up its fader
-  const P = w.type === 'strip' ? 'Fader: ' : '';
-  return h('div', {},
-    summary,
-    section(`${P}What it controls`, true, ...s1),
-    section(`${P}Range & display`, false, ...s2),
-    section(`${P}Stay in sync`, false, ...s3),
-    section(`${P}Step buttons`, !!steps.enabled, ...s4),
-    section(`${P}Touch & feel`, false, ...s5));
+  return {
+    main: section({ title: w.type === 'strip' ? 'Fader' : 'When moved', note: mainNote }, true, ...s1),
+    fine: [
+      section({ title: 'Scale', note: () => { const x = C(); return `${x.min ?? 0} to ${x.max ?? 100}${x.unit ? ' ' + x.unit.trim() : ''}`; } }, false, ...s2),
+      section({ title: 'Follow the real level', note: followNote }, false, ...s3),
+      section({ title: 'Touch', note: touchNote }, false, ...s5),
+      section({ title: 'Step buttons', sw: partSwitch(w, 'control.steps.enabled'), note: () => (C().steps?.mode === 'rotate' ? 'Turn a button' : `By ${C().steps?.amount ?? (C().step || 1)}`) }, true, ...s4),
+    ],
+  };
 }
 
 function meterSection(w) {
-  return section('Meter', true,
-    field('Variable to display', varField(w, 'control.var')),
-    h('div', { class: 'grid4' },
-      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'control.min', { step: 'any', placeholder: '-99' })),
-      h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'control.max')),
-      h('label', { class: 'field' }, h('span', {}, 'Warn ≥'), number(w, 'control.warnAt', { step: 'any' })),
-      h('label', { class: 'field' }, h('span', {}, 'Peak ≥'), number(w, 'control.peakAt', { step: 'any' }))),
-    h('div', { class: 'grid2' },
-      h('label', { class: 'field' }, h('span', {}, 'Decimals'), number(w, 'control.decimals', { min: 0, max: 6 })),
-      h('label', { class: 'field' }, h('span', {}, 'Unit'), text(w, 'control.unit', { varBtn: false }))),
-    field('Orientation', seg(w, 'control.orientation', [['auto', 'Auto'], ['vertical', 'Vertical'], ['horizontal', 'Horizontal']])),
-    pollRateField(w),
-    check(w, 'control.showValue', 'Show value'));
+  return section({ title: 'Level', note: () => (findWidget(w.id) || w).control?.var || { warn: 'Needs a variable' } }, true, ...meterControls(w, 'control'));
+}
+/** What a meter shows (the Meter widget, or a channel strip's meter), kept at `p`. */
+function meterControls(w, p) {
+  const own = p === 'control';
+  const f = (k, label, o = {}) => h('label', { class: 'field' }, h('span', {}, label), number(w, `${p}.${k}`, { step: 'any', ...o }));
+  return [
+    field('Variable to show', varField(w, `${p}.var`)),
+    h('div', { class: 'grid2' }, f('min', 'Lowest', { placeholder: '-99' }), f('max', 'Highest'), f('warnAt', 'Turns amber at'), f('peakAt', 'Turns red at')),
+    own ? check(w, 'control.showValue', 'Show the value') : null,
+    more(w, 'More', [`${p}.pollMs`, ...(own ? ['control.unit', 'control.decimals', 'control.orientation'] : [])],
+      own ? h('div', { class: 'grid2' }, h('label', { class: 'field' }, h('span', {}, 'Unit'), text(w, 'control.unit', { varBtn: false, placeholder: 'dB, %' })), f('decimals', 'Decimals shown', { min: 0, max: 6, step: 1 })) : null,
+      own ? field('Direction', seg(w, 'control.orientation', [['auto', 'Auto'], ['vertical', 'Upright'], ['horizontal', 'Across']])) : null,
+      pollRateField(w, `${p}.pollMs`)),
+  ];
 }
 
 function pollRateField(w, path = 'control.pollMs') {
@@ -1829,12 +1871,12 @@ function pollRateField(w, path = 'control.pollMs') {
   slider._get = () => cur() || global;
   const show = () => {
     const ms = cur() || global;
-    label.textContent = `${cur() ? '' : 'Default — '}every ${ms} ms (${(1000 / ms).toFixed(ms < 100 ? 0 : 1)}× per second)`;
+    label.textContent = `${(1000 / ms).toFixed(ms < 100 ? 0 : 1)} times a second${cur() ? '' : ' (standard)'}`;
   };
   slider.addEventListener('input', () => { edit(w, path, parseInt(slider.value, 10)); show(); });
-  const reset = h('button', { title: `Use the global refresh rate from Settings (${global} ms)`, onclick: () => { edit(w, path, undefined); slider.value = global; show(); } }, 'Default');
+  const reset = h('button', { title: `Use the global refresh rate from Settings (${global} ms)`, onclick: () => { edit(w, path, undefined); slider.value = global; show(); } }, 'Standard');
   show();
-  return h('div', { class: 'field' }, h('span', {}, 'Refresh rate (how often this meter reads Companion)'),
+  return h('div', { class: 'field' }, h('span', {}, 'How often it updates'),
     h('div', { class: 'row' }, slider, reset), label,
     h('div', { class: 'hint' }, 'Left = faster / smoother. Very fast rates send more requests to Companion — 50–100 ms is plenty for audio meters.'));
 }
@@ -1860,12 +1902,12 @@ function pageBgControls(page) {
     });
     render();
   };
-  const seg = h('div', { class: 'seg fill-seg' }, ...[['solid', 'Solid'], ['gradient', 'Gradient'], ['fade', 'Color Fade'], ['liquid', 'Liquid Color']]
+  const seg = h('div', { class: 'seg fill-seg' }, ...[['solid', 'Solid'], ['gradient', 'Gradient'], ['fade', 'Fade'], ['liquid', 'Liquid']]
     .map(([v, l]) => h('button', { class: v === mode ? 'active' : '', onclick: (e) => { e.preventDefault(); if (v !== mode) setMode(v); } }, l)));
   const base = page.background || S.dashboard.canvas.background || '#0b0e13';
-  const reset = h('button', { title: 'Go back to the canvas colour (Settings → Canvas)', onclick: () => { set((p) => { for (const k of ['background', 'bgMode', 'bg2', 'bg3', 'bgSpeed', 'bgAngle']) delete p[k]; }); render(); } }, 'Use canvas color');
-  const out = [field('Page background', seg)];
-  if (mode === 'solid') out.push(field('Colour', h('div', { class: 'row' }, swatch('background', base), reset)));
+  const reset = h('button', { title: 'Go back to the canvas color (Settings → Canvas)', onclick: () => { set((p) => { for (const k of ['background', 'bgMode', 'bg2', 'bg3', 'bgSpeed', 'bgAngle']) delete p[k]; }); render(); } }, 'Use the canvas color');
+  const out = [seg];
+  if (mode === 'solid') out.push(field('Color', h('div', { class: 'row' }, swatch('background', base), reset)));
   if (mode === 'gradient') {
     const dir = h('select', {}, ...PAGE_BG_DIRS.map(([v, l]) => h('option', { value: v }, l)));
     dir.value = page.bgAngle || '180deg';
@@ -1874,8 +1916,8 @@ function pageBgControls(page) {
   }
   if (mode === 'fade' || mode === 'liquid') {
     const third = !!page.bg3;
-    out.push(field('Colours', h('div', { class: 'row' }, swatch('background', base), swatch('bg2', '#2a1458'), third ? swatch('bg3', '#08333f') : null,
-      h('button', { class: 'fade-third', title: third ? 'Two colours only' : 'Add a third colour', onclick: (e) => { e.preventDefault(); set((p) => { if (third) delete p.bg3; else p.bg3 = '#08333f'; }); render(); } }, third ? '✕ 3rd' : '＋ 3rd colour'))));
+    out.push(field('Colors', h('div', { class: 'row' }, swatch('background', base), swatch('bg2', '#2a1458'), third ? swatch('bg3', '#08333f') : null,
+      h('button', { class: 'fade-third', title: third ? 'Two colors only' : 'Add a third color', onclick: (e) => { e.preventDefault(); set((p) => { if (third) delete p.bg3; else p.bg3 = '#08333f'; }); render(); } }, third ? 'Remove 3rd' : 'Add a 3rd'))));
     const defSpeed = mode === 'liquid' ? 20 : 10;
     const cur = () => Math.min(60, (S.dashboard.pages.find((p) => p.id === page.id) || page).bgSpeed ?? defSpeed);
     const val = h('span', { class: 'slider-val' });
@@ -1887,7 +1929,7 @@ function pageBgControls(page) {
     show();
     out.push(h('div', { class: 'field' }, h('span', {}, mode === 'liquid' ? 'Flow speed (one full round)' : 'Fade speed (one full round)'), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fast'), r, h('span', { class: 'small muted' }, 'Slow'), val)));
     out.push(h('div', { class: 'hint' }, mode === 'liquid'
-      ? 'Pools of these colours drift and blend under flowing “liquid glass” ridges, behind everything on this page. Darker colours keep buttons easy to read; a slower speed is calmer.'
+      ? 'Pools of these colors drift and blend under flowing “liquid glass” ridges, behind everything on this page. Darker colors keep buttons easy to read; a slower speed is calmer.'
       : `The whole page background slowly fades ${third ? '1 → 2 → 3 →' : '1 → 2 →'} back to 1, over and over.`));
   }
   if (mode !== 'solid') out.push(h('div', { class: 'row' }, reset));
@@ -1904,25 +1946,25 @@ function fillControls(w) {
       s2.gradient = m === 'gradient';
       if (m === 'fade' || m === 'liquid') {
         s2.fillMode = m;
-        s2.fade2 ||= '#7c3aed'; // a clearly different second colour, so the animation shows straight away
+        s2.fade2 ||= '#7c3aed'; // a clearly different second color, so the animation shows straight away
         s2.fadeSpeed = Math.min(60, s2.fadeSpeed ?? (m === 'liquid' ? 12 : 6));
       } else delete s2.fillMode;
       if (m === 'gradient' && !s2.bg2) s2.bg2 = '#0f131a';
     }, { source: 'inspector' });
     render();
   };
-  const opts = [['solid', 'Solid'], ['gradient', 'Gradient'], ['fade', 'Color Fade'], ['liquid', 'Liquid Color'], ['none', 'None']];
+  const opts = [['none', 'None'], ['solid', 'Solid'], ['gradient', 'Gradient'], ['fade', 'Fade'], ['liquid', 'Liquid']];
   const segEl = h('div', { class: 'seg fill-seg' }, ...opts.map(([v, l]) => h('button', { class: v === mode ? 'active' : '', onclick: (e) => { e.preventDefault(); if (v !== mode) setMode(v); } }, l)));
-  const out = [field('Background fill', segEl)];
-  if (mode === 'solid') out.push(field('Colour', color(w, 'style.bg')));
-  if (mode === 'gradient') out.push(field('Top colour / bottom colour', color(w, 'style.bg'), color(w, 'style.bg2')));
+  const out = [field('Background', segEl)];
+  if (mode === 'solid') out.push(swatches(w, ['style.bg', 'Color']));
+  if (mode === 'gradient') out.push(swatches(w, ['style.bg', 'Top'], ['style.bg2', 'Bottom']));
   if (mode === 'fade' || mode === 'liquid') {
     const third = !!st.fade3;
     const defSpeed = mode === 'liquid' ? 12 : 6;
-    out.push(field('Colours', color(w, 'style.bg'), color(w, 'style.fade2', '#7c3aed'),
+    out.push(field('Colors', color(w, 'style.bg'), color(w, 'style.fade2', '#7c3aed'),
       third ? color(w, 'style.fade3', '#06b6d4') : null,
-      h('button', { class: 'fade-third', title: third ? 'Fade between two colours only' : 'Add a third colour to the fade', onclick: (e) => { e.preventDefault(); edit(w, 'style.fade3', third ? undefined : '#06b6d4', { rerender: true }); } }, third ? '✕ 3rd' : '＋ 3rd colour')));
-    // speed: seconds for one full round through the colours (left = fast)
+      h('button', { class: 'fade-third', title: third ? 'Fade between two colors only' : 'Add a third color to the fade', onclick: (e) => { e.preventDefault(); edit(w, 'style.fade3', third ? undefined : '#06b6d4', { rerender: true }); } }, third ? 'Remove 3rd' : 'Add a 3rd')));
+    // speed: seconds for one full round through the colors (left = fast)
     const val = h('span', { class: 'slider-val' });
     const cur = () => Math.min(60, getPath(findWidget(w.id) || w, 'style.fadeSpeed') ?? defSpeed);
     const show = () => (val.textContent = `${Math.round(cur() * 10) / 10} s`);
@@ -1933,10 +1975,9 @@ function fillControls(w) {
     show();
     out.push(h('div', { class: 'field' }, h('span', {}, mode === 'liquid' ? 'Flow speed (one full round)' : 'Fade speed (one full round)'), h('div', { class: 'row' }, h('span', { class: 'small muted' }, 'Fast'), r, h('span', { class: 'small muted' }, 'Slow'), val)));
     out.push(h('div', { class: 'hint' }, mode === 'liquid'
-      ? 'Pools of these colours drift and blend into each other under flowing, embossed “liquid glass” ridges. Colour 1 is the base. A Companion colour or a rule that sets the background takes over while it applies.'
-      : `The background slowly fades ${third ? '1 → 2 → 3 →' : '1 → 2 →'} back to 1, over and over. A Companion colour or a rule that sets the background takes over while it applies.`));
+      ? 'Pools of these colors drift and blend into each other under flowing, embossed “liquid glass” ridges. Color 1 is the base. A Companion color or a rule that sets the background takes over while it applies.'
+      : `The background slowly fades ${third ? '1 → 2 → 3 →' : '1 → 2 →'} back to 1, over and over. A Companion color or a rule that sets the background takes over while it applies.`));
   }
-  if (mode === 'none') out.push(h('div', { class: 'hint' }, 'No background: whatever is behind the widget shows through.'));
   return out;
 }
 
@@ -1950,38 +1991,34 @@ function styleSection(w) {
     shapes.append(h('button', { class: (st.shape || 'rounded') === sh ? 'active' : '', title: sh, onclick: () => edit(w, 'style.shape', sh, { rerender: true }) }, sw));
   }
   const body = [field('Shape', shapes)];
-  if ((st.shape || 'rounded') === 'rounded') body.push(slider(w, 'style.radius', 'Corner radius', 0, 80, 1, 12, 'px'));
-  body.push(subhead('Fill'));
+  if ((st.shape || 'rounded') === 'rounded') body.push(slider(w, 'style.radius', 'Corners', 0, 80, 1, 12, 'px'));
   body.push(...fillControls(w));
-  if (t === 'strip') body.push(field('Meter normal / warn / peak', color(w, 'style.meterFill', '#22c55e'), color(w, 'style.warn', '#f59e0b'), color(w, 'style.peak', '#ef4444')));
-  if (t === 'status') body.push(field('OK / warning / problem colours', color(w, 'style.ok', '#22c55e'), color(w, 'style.warn', '#f59e0b'), color(w, 'style.peak', '#ef4444')));
-  if (t === 'checklist') body.push(field('Tick / progress colour', color(w, 'style.fill', '#22c55e')));
-  if (t === 'switch') body.push(field('Off track / on colour / knob', color(w, 'style.track'), color(w, 'style.fill'), color(w, 'style.thumb')));
-  if (t === 'fader' || t === 'dial' || t === 'joystick' || t === 'zoom' || t === 'strip') {
-    if (t === 'joystick') body.push(field('Ring / knob colours', color(w, 'style.track'), color(w, 'style.thumb')));
-    else body.push(field('Track / fill / knob colours', color(w, 'style.track'), color(w, 'style.fill'), color(w, 'style.thumb')));
-  }
-  if (t === 'meter') body.push(field('Background / normal / warn / peak', color(w, 'style.track'), color(w, 'style.fill'), color(w, 'style.warn'), color(w, 'style.peak')));
-  body.push(subhead('Border & finish'));
-  body.push(field('Border colour / width', color(w, 'style.border'), number(w, 'style.borderWidth', { min: 0, max: 30 })));
+  const C = { track: 'Track', fill: 'Fill', thumb: 'Knob' };
+  const cols = {
+    strip: [['style.track', 'Track'], ['style.fill', 'Fader fill'], ['style.thumb', 'Knob'], ['style.meterFill', 'Meter', '#22c55e'], ['style.warn', 'Amber', '#f59e0b'], ['style.peak', 'Red', '#ef4444']],
+    status: [['style.ok', 'OK', '#22c55e'], ['style.warn', 'Warning', '#f59e0b'], ['style.peak', 'Problem', '#ef4444']],
+    checklist: [['style.fill', 'Ticks', '#22c55e']],
+    switch: [['style.track', 'Off track'], ['style.fill', 'On'], ['style.thumb', 'Knob']],
+    joystick: [['style.track', 'Ring'], ['style.thumb', 'Knob']],
+    meter: [['style.track', 'Behind'], ['style.fill', 'Normal'], ['style.warn', 'Amber'], ['style.peak', 'Red']],
+  }[t] || (['fader', 'dial', 'zoom'].includes(t) ? Object.entries(C).map(([k, l]) => ['style.' + k, l]) : null);
+  if (cols) body.push(field('Parts', swatches(w, ...cols)));
+  body.push(field('Border: color and width', color(w, 'style.border'), number(w, 'style.borderWidth', { min: 0, max: 30, placeholder: '0' })));
   body.push(check(w, 'style.shadow', 'Drop shadow'));
-  body.push(slider(w, 'style.opacity', 'Whole widget opacity', 0.1, 1, 0.05, 1));
-  return section('Colours and shape', false, ...body);
+  body.push(slider(w, 'style.opacity', 'Opacity', 0.1, 1, 0.05, 1));
+  return section({ title: 'Colors and shape', note: () => ({ none: 'See-through', solid: 'Solid', gradient: 'Gradient', fade: 'Fade', liquid: 'Liquid' }[fillModeOf((findWidget(w.id) || w).style || {})]) }, false, ...body);
 }
 
 // ---------------------------------------------------------------- rules
 function rulesSection(w) {
   w.rules ||= [];
-  const t = w.type;
-  const list = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
-  w.rules.forEach((r, i) => list.append(ruleEditor(w, r, i)));
-  const add = h('button', { onclick: () => {
+  const add = h('button', { type: 'button', class: 'ib', onclick: () => {
     mutate(() => findWidget(w.id).rules.push({ var: '', op: 'eq', value: '1', set: { bg: '#16a34a' } }), { source: 'inspector' });
     render();
-  } }, '＋ Add rule');
-  return section(`Variable rules${w.rules.length ? ` (${w.rules.length})` : ''}`, w.rules.length > 0,
-    h('div', { class: 'hint' }, `Change how this ${TYPES[t].toLowerCase()} looks${t === 'button' || t === 'fader' || t === 'dial' ? ' or what it does' : ''} based on Companion variable values. Later rules win.`),
-    list, add);
+  } }, ic('add'), w.rules.length ? 'Add another rule' : 'Add a rule');
+  return section({ title: 'Change with a variable', note: () => (w.rules.length ? `${w.rules.length} rule${w.rules.length === 1 ? '' : 's'}` : 'Off') }, true,
+    w.rules.length === 1 ? null : h('div', { class: 'hint keep' }, w.rules.length ? 'If two rules disagree, the lower one wins.' : `Make this ${TYPES[w.type].toLowerCase()} react by itself. For example: turn red when a mic is muted, or hide when the stream is off.`),
+    ...w.rules.map((r, i) => ruleEditor(w, r, i)), add);
 }
 
 function ruleEditor(w, r, i) {
@@ -1991,7 +2028,7 @@ function ruleEditor(w, r, i) {
   const upd = () => {
     const rule = findWidget(w.id)?.rules?.[i];
     const on = rule && rule.var && testRule(rule);
-    badge.textContent = on ? 'ACTIVE' : 'inactive';
+    badge.textContent = on ? 'On now' : 'Off now';
     badge.classList.toggle('on', !!on);
   };
   liveUpdaters.push(upd);
@@ -2003,46 +2040,45 @@ function ruleEditor(w, r, i) {
   const vf = varField(w, `${p}.var`);
   vf.addEventListener('input', upd);
 
-  const effects = [];
-  const eff = (key, label, makeInput, def) => {
-    const on = r.set && key in r.set;
-    const cb = h('input', { type: 'checkbox', checked: on });
-    const inputWrap = h('div', { style: { opacity: on ? 1 : 0.4 } }, makeInput());
-    cb.addEventListener('change', () => {
-      edit(w, `${p}.set.${key}`, cb.checked ? def : undefined, { rerender: true });
-    });
-    effects.push(h('div', { class: 'effect' }, cb, h('span', {}, label), inputWrap));
+  // the changes this rule makes; the rest are under “Add a change”
+  const effects = [], left = [];
+  const eff = (key, label, makeInput, def, icon) => {
+    if (!(r.set && key in r.set)) return left.push({ label, icon, onClick: () => edit(w, `${p}.set.${key}`, def, { rerender: true }) });
+    effects.push(h('div', { class: 'effect' }, h('span', {}, label), h('div', {}, makeInput()),
+      h('button', { type: 'button', class: 'icon-btn', title: 'Take this change out', 'aria-label': `Remove ${label}`, onclick: () => edit(w, `${p}.set.${key}`, undefined, { rerender: true }) }, ic('close'))));
   };
   const colorIn = (key, def) => () => { const c = h('input', { type: 'color', value: toHex(r.set?.[key] ?? def) }); c.addEventListener('input', () => r.set && key in r.set && edit(w, `${p}.set.${key}`, c.value)); return c; };
   const textIn = (key) => () => { const c = h('input', { value: r.set?.[key] ?? '' }); c.addEventListener('input', () => r.set && key in r.set && edit(w, `${p}.set.${key}`, c.value)); return c; };
-  eff('bg', 'Background', colorIn('bg', '#16a34a'), '#16a34a');
-  eff('fg', 'Text color', colorIn('fg', '#ffffff'), '#ffffff');
-  eff('border', 'Border', colorIn('border', '#facc15'), '#facc15');
-  if (t === 'fader' || t === 'dial' || t === 'meter' || t === 'switch') eff('fill', t === 'switch' ? 'ON colour' : 'Fill color', colorIn('fill', '#ef4444'), '#ef4444');
-  eff('label', 'Label text', textIn('label'), w.label || '');
+  eff('bg', 'Background', colorIn('bg', '#16a34a'), '#16a34a', 'format_color_fill');
+  eff('fg', 'Text color', colorIn('fg', '#ffffff'), '#ffffff', 'format_color_text');
+  eff('border', 'Border', colorIn('border', '#facc15'), '#facc15', 'border_color');
+  if (t === 'fader' || t === 'dial' || t === 'meter' || t === 'switch') eff('fill', t === 'switch' ? 'On color' : 'Fill', colorIn('fill', '#ef4444'), '#ef4444', 'opacity');
+  eff('label', 'Text', textIn('label'), w.label || '', 'title');
   if (t === 'button') eff('icon', 'Icon', () => {
     const b = h('button', { style: { display: 'flex', gap: '6px', alignItems: 'center' }, onclick: (e) => { e.preventDefault(); if (!(r.set && 'icon' in r.set)) return; iconPicker(b, (v) => edit(w, `${p}.set.icon`, v, { rerender: true })); } }, iconPreview(r.set?.icon ?? ''), 'Choose…');
     b.firstChild.style.cssText = 'width:26px;height:26px;font-size:16px';
     return b;
-  }, 'mi:circle');
-  eff('opacity', 'Opacity', () => { const c = h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: r.set?.opacity ?? 0.5 }); c.addEventListener('input', () => r.set && 'opacity' in r.set && edit(w, `${p}.set.opacity`, parseFloat(c.value))); return c; }, 0.5);
-  eff('blink', 'Blink', () => h('span', { class: 'muted small' }, 'flash on/off'), true);
-  eff('hidden', 'Hide', () => h('span', { class: 'muted small' }, 'hide in operate mode'), true);
-  if (t === 'button' || t === 'fader' || t === 'dial' || t === 'switch') eff('disabled', 'Disable', () => h('span', { class: 'muted small' }, 'grey out, ignore touches'), true);
+  }, 'mi:circle', 'emoji_symbols');
+  eff('opacity', 'Opacity', () => { const c = h('input', { type: 'range', min: 0.1, max: 1, step: 0.05, value: r.set?.opacity ?? 0.5 }); c.addEventListener('input', () => r.set && 'opacity' in r.set && edit(w, `${p}.set.opacity`, parseFloat(c.value))); return c; }, 0.5, 'brightness_medium');
+  eff('blink', 'Blink', () => null, true, 'flare');
+  eff('hidden', 'Hide it', () => null, true, 'visibility_off');
+  if (t === 'button' || t === 'fader' || t === 'dial' || t === 'switch') eff('disabled', 'Grey out, ignore taps', () => null, true, 'block');
   const locRule = (t === 'button' || t === 'fader' || t === 'dial');
-  if (locRule) eff('loc', 'Other button', () => h('span', { class: 'muted small' }, 'send to a different Companion button'), { ...((w.actions || []).find((a) => a.loc)?.loc || w.control?.loc || { page: 1, row: 0, col: 0 }) });
+  if (locRule) eff('loc', 'Use another Companion button', () => null, { ...((w.actions || []).find((a) => a.loc)?.loc || w.control?.loc || { page: 1, row: 0, col: 0 }) }, 'swap_horiz');
 
-  const moveBtn = (d, l) => h('button', { disabled: i + d < 0 || i + d >= w.rules.length, onclick: () => { mutate(() => { const rs = findWidget(w.id).rules; const [x] = rs.splice(i, 1); rs.splice(i + d, 0, x); }); render(); } }, l);
+  const n = w.rules.length;
+  const tool = (icon, tip, on, off = false, cls = '') => h('button', { type: 'button', class: 'icon-btn ' + cls, title: tip, 'aria-label': tip, disabled: off, onclick: () => { mutate(() => on(findWidget(w.id).rules)); render(); } }, ic(icon));
+  const swap = (d) => (rs) => { const [x] = rs.splice(i, 1); rs.splice(i + d, 0, x); };
+  const add = left.length ? h('button', { type: 'button', class: 'ib', 'aria-haspopup': 'menu', onclick: () => { const b = add.getBoundingClientRect(); contextMenu(b.left, b.bottom + 4, left); } }, ic('add'), effects.length ? 'Add a change' : 'Choose what changes') : null;
   upd();
   return h('div', { class: 'rule' },
-    h('div', { class: 'rule-head' }, h('span', {}, `Rule ${i + 1}`), badge,
-      h('div', { class: 'row', style: { flex: 'none' } }, moveBtn(-1, '↑'), moveBtn(1, '↓'),
-        h('button', { class: 'danger', onclick: () => { mutate(() => findWidget(w.id).rules.splice(i, 1)); render(); } }, '✕'))),
-    h('span', { class: 'small muted' }, 'When variable'), vf,
-    h('div', { class: 'row' }, opSel, valueInput),
-    h('span', { class: 'small muted' }, 'then:'),
+    h('div', { class: 'rule-head' }, h('b', {}, n > 1 ? `Rule ${i + 1}` : 'When'), badge, h('span', { class: 'grow' }),
+      n > 1 ? tool('arrow_upward', 'Move up', swap(-1), i === 0) : null, n > 1 ? tool('arrow_downward', 'Move down', swap(1), i === n - 1) : null,
+      tool('delete', 'Delete this rule', (rs) => rs.splice(i, 1), false, 'danger-ghost')),
+    vf, h('div', { class: 'row' }, opSel, valueInput),
+    h('b', { class: 'rule-then' }, 'Then'),
     ...effects,
-    r.set && r.set.loc ? locEditor(w, `${p}.set.loc`) : null);
+    r.set?.loc ? locEditor(w, `${p}.set.loc`) : null, add);
 }
 
 
@@ -2069,66 +2105,62 @@ function listRowTools(w, path, i, len) {
 // ---- channel strip
 function stripSection(w) {
   const sp = w.strip || (w.strip = {});
-  const m = sp.meter || {};
-  const meter = [check(w, 'strip.meter.enabled', 'Show a level meter beside the fader', { defTrue: true, rerender: true })];
-  if (m.enabled !== false) {
-    meter.push(field('Meter variable', varField(w, 'strip.meter.var')));
-    meter.push(h('div', { class: 'grid4' },
-      h('label', { class: 'field' }, h('span', {}, 'Min'), number(w, 'strip.meter.min', { step: 'any', placeholder: '-99' })),
-      h('label', { class: 'field' }, h('span', {}, 'Max'), number(w, 'strip.meter.max')),
-      h('label', { class: 'field' }, h('span', {}, 'Warn ≥'), number(w, 'strip.meter.warnAt', { step: 'any' })),
-      h('label', { class: 'field' }, h('span', {}, 'Peak ≥'), number(w, 'strip.meter.peakAt', { step: 'any' }))));
-    meter.push(pollRateField(w, 'strip.meter.pollMs'));
-  }
-  const btnCfg = (k, noun) => {
+  const X = () => (findWidget(w.id) || w).strip || {};
+  // the ON / Mute key and the Solo key
+  const key = (k, title) => {
     const b = sp[k] || {};
-    const out = [check(w, `strip.${k}.enabled`, `Show ${/^[aeiouAEIOU]|^ON$/.test(noun) ? 'an' : 'a'} ${noun} button`, { rerender: true })];
-    if (!b.enabled) return out;
+    const press = (b.action || 'press') === 'press';
+    const body = [];
     if (k === 'mute') {
-      // ON key or MUTE key — switching also swaps the default text and colour
-      const seg = h('div', { class: 'seg' });
-      for (const [v, l] of [['on', 'Channel ON (lit = on)'], ['mute', 'MUTE (lit = muted)']]) {
-        seg.append(h('button', { class: (b.meaning || 'mute') === v ? 'active' : '', onclick: () => {
-          mutate(() => {
-            const x = findWidget(w.id).strip.mute;
-            const wasDefault = !x.label || x.label === 'ON' || x.label === 'MUTE';
-            x.meaning = v;
-            if (wasDefault) { x.label = v === 'on' ? 'ON' : 'MUTE'; x.color = v === 'on' ? '#16a34a' : '#dc2626'; }
-          }, { source: 'inspector' });
-          render();
-        } }, l));
-      }
-      out.push(field('This button is', seg));
+      // ON key or MUTE key: switching also swaps the default text and color
+      body.push(choices(b.meaning || 'mute', [['on', 'power_settings_new', 'An ON key', 'Lit while the channel is on'], ['mute', 'volume_off', 'A Mute key', 'Lit while the channel is muted']], (v) => {
+        mutate(() => {
+          const x = findWidget(w.id).strip.mute;
+          const wasDefault = !x.label || x.label === 'ON' || x.label === 'MUTE';
+          x.meaning = v;
+          if (wasDefault) { x.label = v === 'on' ? 'ON' : 'MUTE'; x.color = v === 'on' ? '#16a34a' : '#dc2626'; }
+        }, { source: 'inspector' });
+        render();
+      }));
     }
-    out.push(h('div', { class: 'hint' }, 'Its text, colours, size and shape are on the Appearance tab.'));
-    out.push(field('Tapping it', seg(w, `strip.${k}.action`, [['press', 'Presses a Companion button'], ['toggleVar', 'Toggles a variable']], { rerender: true })));
-    if ((b.action || 'press') === 'press') out.push(locEditor(w, `strip.${k}.loc`));
-    else out.push(h('div', { class: 'grid3' },
-      h('label', { class: 'field' }, h('span', {}, 'Custom variable'), text(w, `strip.${k}.varName`, { varBtn: false, placeholder: `ch1_${k}` })),
-      h('label', { class: 'field' }, h('span', {}, 'On value'), text(w, `strip.${k}.onValue`, { varBtn: false, placeholder: '1' })),
-      h('label', { class: 'field' }, h('span', {}, 'Off value'), text(w, `strip.${k}.offValue`, { varBtn: false, placeholder: '0' }))));
-    out.push(field('Show it lit from', seg(w, `strip.${k}.stateFrom`, [['button', 'A Companion feedback'], ['var', 'A variable'], ['none', 'Never']], { rerender: true })));
-    if (b.stateFrom === 'button') {
-      const press = (b.action || 'press') === 'press';
-      out.push(h('div', { class: 'hint' }, 'Companion shows feedbacks by changing how a button looks (e.g. your DM7 “channel on” feedback turns a button red). This reads that look live — so point it at a Companion button that has the feedback.'));
-      if (press) out.push(check(w, `strip.${k}.fbOther`, 'The feedback is on a different button than the one it presses', { rerender: true }));
-      if (!press || b.fbOther) {
-        if (!b.fbLoc) b.fbLoc = { ...(b.loc || { page: 1, row: 0, col: 0 }) };
-        out.push(locEditor(w, `strip.${k}.fbLoc`));
-      }
-      out.push(...feedbackControls(w, `strip.${k}`, () => feedbackBtnLoc(findWidget(w.id)?.strip?.[k])));
-    }
-    if (b.stateFrom === 'var') out.push(field('Variable', varField(w, `strip.${k}.var`)), field('Lit when it equals (blank = any “on” value)', text(w, `strip.${k}.onValue`, { varBtn: false, placeholder: '1 / true / On' })));
-    return out.filter(Boolean);
+    body.push(field('Tapping it', seg(w, `strip.${k}.action`, [['press', 'Presses a button'], ['toggleVar', 'Flips a variable']], { rerender: true })));
+    if (press) body.push(locEditor(w, `strip.${k}.loc`));
+    else body.push(field('Custom variable', text(w, `strip.${k}.varName`, { varBtn: false, placeholder: `ch1_${k}` })),
+      h('div', { class: 'grid2' },
+        h('label', { class: 'field' }, h('span', {}, 'Value when on'), text(w, `strip.${k}.onValue`, { varBtn: false, placeholder: '1' })),
+        h('label', { class: 'field' }, h('span', {}, 'Value when off'), text(w, `strip.${k}.offValue`, { varBtn: false, placeholder: '0' }))));
+    // what lights it: one list for what used to be a choice plus a tick box
+    const from = b.stateFrom === 'button' ? (press && !b.fbOther ? 'same' : 'other') : b.stateFrom || 'button';
+    const light = h('select', {}, ...[press ? ['same', 'That same Companion button'] : null, ['other', press ? 'A different Companion button' : 'A Companion button'], ['var', 'A variable'], ['none', 'Nothing: it never lights']].filter(Boolean).map(([v, l]) => h('option', { value: v }, l)));
+    light.value = from;
+    light.addEventListener('change', () => {
+      mutate(() => {
+        const x = findWidget(w.id).strip[k], v = light.value;
+        x.stateFrom = v === 'same' || v === 'other' ? 'button' : v;
+        if (v === 'same') delete x.fbOther;
+        if (v === 'other') { x.fbOther = true; x.fbLoc ||= { ...(x.loc || { page: 1, row: 0, col: 0 }) }; }
+      }, { source: 'inspector' });
+      render();
+    });
+    body.push(field('It lights up from', light));
+    if (from === 'other') { if (!b.fbLoc) b.fbLoc = { ...(b.loc || { page: 1, row: 0, col: 0 }) }; body.push(locEditor(w, `strip.${k}.fbLoc`)); }
+    if (from === 'var') body.push(field('Variable', varField(w, `strip.${k}.var`)), field('Lit when the value is', text(w, `strip.${k}.onValue`, { varBtn: false, placeholder: 'any “on” value (1, true, on)' })));
+    if (from === 'same' || from === 'other') body.push(more(w, 'When it counts as lit', [`strip.${k}.litWhen`], ...feedbackControls(w, `strip.${k}`, () => feedbackBtnLoc(findWidget(w.id)?.strip?.[k]))));
+    const note = () => { const x = X()[k] || {}; return (x.action || 'press') === 'press' ? `Presses ${locName(x.loc)}` : x.varName ? `Flips ${x.varName}` : { warn: 'Needs a variable' }; };
+    return section({ title, key: 'strip ' + k, sw: partSwitch(w, `strip.${k}.enabled`), note }, false, ...body);
   };
+  const c = controlSections(w);
   return h('div', {},
-    section('Meter', m.enabled !== false, ...meter),
-    section(sp.mute?.meaning === 'on' ? 'ON button' : 'Mute button', !!sp.mute?.enabled, ...btnCfg('mute', sp.mute?.meaning === 'on' ? 'ON' : 'mute')),
-    section('Solo button', !!sp.solo?.enabled, ...btnCfg('solo', 'solo')));
+    c.main,
+    key('mute', sp.mute?.meaning === 'on' ? 'ON button' : 'Mute button'),
+    key('solo', 'Solo button'),
+    section({ title: 'Meter', sw: partSwitch(w, 'strip.meter.enabled', true), note: () => X().meter?.var || { warn: 'Needs a variable' } }, false, ...meterControls(w, 'strip.meter')),
+    h('div', { class: 'insp-group' }, 'Fine-tune the fader'),
+    ...c.fine);
 }
 
 // ---- status board
-const STATUS_KINDS = [['connection', 'Companion connection'], ['ping', 'Network device (ping)'], ['var', 'Companion variable'], ['button', 'Companion feedback (on a button)'], ['companion', 'Companion itself']];
+const STATUS_KINDS = [['ping', 'A device on the network'], ['connection', 'A Companion connection'], ['var', 'A variable'], ['button', 'A Companion button’s light'], ['companion', 'Companion itself']];
 let connList = null;
 async function companionConnections(force) {
   if (!connList || force) connList = api('/api/companion/connections').then((r) => r.connections || []).catch(() => []);
@@ -2149,8 +2181,8 @@ function feedbackControls(w, base, getLoc) {
     const on = feedbackOn(cfg(), st);
     info.innerHTML = '';
     info.append(
-      st ? h('div', {}, 'Colour now ', h('span', { class: 'fb-swatch', style: { background: st.color || '#000' } }), ' ', h('code', {}, st.color || '—'), st.text ? h('span', { class: 'muted' }, ` · “${st.text}”`) : null)
-        : h('div', { class: 'muted' }, l ? 'Waiting for the button’s look from Companion… (saves first, then appears)' : 'Choose the button above.'),
+      st ? h('div', {}, 'Color now ', h('span', { class: 'fb-swatch', style: { background: st.color || '#000' } }), ' ', h('code', {}, st.color || '—'), st.text ? h('span', { class: 'muted' }, ` · “${st.text}”`) : null)
+        : h('div', { class: 'muted' }, l ? 'Waiting for that button’s look…' : 'Choose the button above.'),
       h('div', {}, 'Right now: ', h('b', { class: on ? 'fb-on' : 'fb-off' }, on == null ? '—' : on ? 'ON (lit)' : 'OFF')));
   };
   liveUpdaters.push(upd);
@@ -2160,17 +2192,17 @@ function feedbackControls(w, base, getLoc) {
     const st = l && S.buttons[`${l.page}/${l.row}/${l.col}`];
     if (!st?.color) return toast('No live look from that button yet');
     edit(w, `${base}.${key}`, st.color, { rerender: true });
-  } }, 'Use its colour now');
+  } }, 'Use its color now');
   const out = [
     h('div', { class: 'fb-preview' }, thumb, info),
-    field('Counts as on when the button', seg(w, `${base}.litWhen`, [['lit', 'Is lit'], ['color', 'Is a colour'], ['notColor', 'Isn’t its off colour'], ['text', 'Shows text']], { rerender: true })),
+    field('It counts as on when that button', select(w, `${base}.litWhen`, [['lit', 'is any color but black'], ['color', 'is one certain color'], ['notColor', 'isn’t its “off” color'], ['text', 'shows certain words']], { rerender: true })),
   ];
-  if (mode === 'lit') out.push(h('div', { class: 'hint' }, 'On whenever its background isn’t black.'));
-  if (mode === 'color') out.push(field('On colour', color(w, `${base}.litColor`, '#ff0000'), grab('litColor')), h('div', { class: 'hint' }, 'Turn the thing on (e.g. mute the channel), then tap “Use its colour now”. Close shades count too.'));
-  if (mode === 'notColor') out.push(field('Off colour', color(w, `${base}.offColor`, '#000000'), grab('offColor')), h('div', { class: 'hint' }, 'For buttons that are grey (not black) when off: with it off, tap “Use its colour now” — any other colour counts as on.'));
+  if (mode === 'color') out.push(field('On color', color(w, `${base}.litColor`, '#ff0000'), grab('litColor')), h('div', { class: 'hint' }, 'Turn the thing on (e.g. mute the channel), then tap “Use its color now”. Close shades count too.'));
+  if (mode === 'notColor') out.push(field('Off color', color(w, `${base}.offColor`, '#000000'), grab('offColor')), h('div', { class: 'hint' }, 'For buttons that are grey (not black) when off: with it off, tap “Use its color now” — any other color counts as on.'));
   if (mode === 'text') out.push(field('On when its text contains', text(w, `${base}.litText`, { varBtn: false, placeholder: 'e.g. MUTED' })));
   return out;
 }
+const openItems = new Set(); // status board items being edited
 function statusSection(w) {
   const c = w.status || (w.status = {});
   c.items ||= [];
@@ -2189,11 +2221,11 @@ function statusSection(w) {
     liveUpdaters.push(upd);
     upd();
     const rows = [
-      h('div', { class: 'item-head' }, text(w, `${p}.name`, { varBtn: false, placeholder: 'Name, e.g. Projector 1' }), badge, listRowTools(w, 'status.items', i, c.items.length)),
-      field('Check', select(w, `${p}.kind`, STATUS_KINDS, { rerender: true })),
+      field('Name', text(w, `${p}.name`, { varBtn: false, placeholder: 'e.g. Projector 1' })),
+      field('What to check', select(w, `${p}.kind`, STATUS_KINDS, { rerender: true })),
     ];
     if (it.kind === 'ping') rows.push(h('div', { class: 'grid2' },
-      h('label', { class: 'field' }, h('span', {}, 'IP address or host name'), text(w, `${p}.host`, { varBtn: false, placeholder: '192.168.1.50' })),
+      h('label', { class: 'field' }, h('span', {}, 'IP address'), text(w, `${p}.host`, { varBtn: false, placeholder: '192.168.1.50' })),
       h('label', { class: 'field' }, h('span', {}, 'Port (optional)'), number(w, `${p}.port`, { min: 1, max: 65535, placeholder: 'ping' }))));
     if (it.kind === 'ping') rows.push(h('div', { class: 'hint' }, 'Without a port it pings the device. With a port (e.g. 80 for a web page, 4352 for PJLink projectors) it checks that port answers.'));
     if (it.kind === 'var') {
@@ -2229,32 +2261,42 @@ function statusSection(w) {
       rows.push(sel, h('div', { class: 'hint' }, 'Green when Companion says the connection is OK, red when it has an error (the same status as Companion’s Connections page).'));
     }
     if (it.kind === 'companion') rows.push(h('div', { class: 'hint' }, 'Green while this dashboard can reach Companion.'));
-    rows.push(field('When it fails, show', seg(w, `${p}.severity`, [['error', 'A problem (red)'], ['warn', 'A warning (amber)']])));
-    list.append(h('div', { class: 'item-card' }, ...rows));
+    rows.push(field('When it fails, show', seg(w, `${p}.severity`, [['error', 'Problem (red)'], ['warn', 'Warning (amber)']])));
+    // one line each; tap one to edit it
+    const d = h('details', { class: 'item-card', open: openItems.has(it.id) || undefined },
+      h('summary', {}, ic('chevron_right'), h('b', {}, it.name || 'Unnamed'), badge),
+      h('div', { class: 'item-body' }, ...rows, h('div', { class: 'foot-tools' }, h('span', { class: 'grow' }), listRowTools(w, 'status.items', i, c.items.length))));
+    d.addEventListener('toggle', () => { if (d.open) openItems.add(it.id); else openItems.delete(it.id); });
+    list.append(d);
   });
-  const add = (kind, extra = {}) => { mutate(() => findWidget(w.id).status.items.push({ id: uid('s'), name: '', kind, ...extra }), { source: 'inspector' }); render(); };
+  const add = (kind, extra = {}) => { const id = uid('s'); openItems.add(id); mutate(() => findWidget(w.id).status.items.push({ id, name: '', kind, ...extra }), { source: 'inspector' }); render(); };
+  const addAll = async () => {
+    const list = (await companionConnections(true)).filter((c) => c.enabled);
+    if (!list.length) return toast('Couldn’t read the connection list from Companion');
+    const have = new Set((findWidget(w.id).status.items || []).map((x) => x.connection).filter(Boolean));
+    const fresh = list.filter((c) => !have.has(c.label));
+    mutate(() => findWidget(w.id).status.items.push(...fresh.map((c) => ({ id: uid('s'), kind: 'connection', name: c.label.replace(/_/g, ' '), connection: c.label, var: `internal:connection_${c.label}_status` }))), { source: 'inspector' });
+    toast(`Added ${fresh.length} connection${fresh.length === 1 ? '' : 's'}`);
+    render();
+  };
+  const addBtn = h('button', { type: 'button', class: 'ib', 'aria-haspopup': 'menu', onclick: () => {
+    const r = addBtn.getBoundingClientRect();
+    contextMenu(r.left, r.bottom + 4, [
+      { label: 'A device on the network', icon: 'router', onClick: () => add('ping', { name: 'Device', host: '' }) },
+      { label: 'A Companion connection', icon: 'hub', onClick: () => add('connection', { connection: '', var: '' }) },
+      { label: 'Every Companion connection', icon: 'playlist_add', onClick: addAll },
+      { label: 'A variable', icon: 'data_object', onClick: () => add('var', { op: 'truthy', var: '' }) },
+      { label: 'A Companion button’s light', icon: 'lightbulb', onClick: () => add('button', { loc: { page: 1, row: 0, col: 0 } }) },
+    ]);
+  } }, ic('add'), 'Add something to watch');
   return h('div', {},
-    section('Items', true, list,
-      h('div', { class: 'row wrap' },
-        h('button', { onclick: () => add('ping', { name: 'Device', host: '' }) }, '＋ Network device'),
-        h('button', { onclick: () => add('var', { op: 'truthy', var: '' }) }, '＋ Variable'),
-        h('button', { onclick: () => add('connection', { connection: '', var: '' }) }, '＋ Companion connection'),
-        h('button', { onclick: () => add('button', { loc: { page: 1, row: 0, col: 0 } }) }, '＋ Feedback'),
-        h('button', { title: 'One light for every enabled Companion connection', onclick: async () => {
-          const list = (await companionConnections(true)).filter((c) => c.enabled);
-          if (!list.length) return toast('Couldn’t read the connection list from Companion');
-          const have = new Set((findWidget(w.id).status.items || []).map((x) => x.connection).filter(Boolean));
-          const fresh = list.filter((c) => !have.has(c.label));
-          mutate(() => findWidget(w.id).status.items.push(...fresh.map((c) => ({ id: uid('s'), kind: 'connection', name: c.label.replace(/_/g, ' '), connection: c.label, var: `internal:connection_${c.label}_status` }))), { source: 'inspector' });
-          toast(`Added ${fresh.length} connection${fresh.length === 1 ? '' : 's'}`);
-          render();
-        } }, '＋ All Companion connections')),
-      h('div', { class: 'hint' }, 'Tip: $(internal:instance_errors) counts Companion connections with errors — “OK when = 0” makes one light for all of them.')),
-    section('Layout', true,
+    section({ title: 'What it watches', note: () => `${c.items.length} item${c.items.length === 1 ? '' : 's'}` }, true, list,
+      addBtn),
+    section({ title: 'Layout', note: () => (c.layout === 'list' ? 'List' : 'Tiles') }, false,
       field('Arrange', seg(w, 'status.layout', [['grid', 'Tiles'], ['list', 'List']], { rerender: true })),
       tileSizeControls(w),
-      check(w, 'status.showSummary', 'Show “All good / 2 problems” in the title bar', { defTrue: true }),
-      field('Check network devices every (seconds)', number(w, 'status.pingEvery', { min: 3, max: 600, placeholder: '10' }))));
+      check(w, 'status.showSummary', 'Show the overall result in the title', { defTrue: true }),
+      field('Check devices every (seconds)', number(w, 'status.pingEvery', { min: 3, max: 600, placeholder: '10' }))));
 }
 
 // ---- checklist / notes
@@ -2262,7 +2304,7 @@ function checklistSection(w) {
   const c = w.list || (w.list = {});
   c.items ||= [];
   const mode = c.mode || 'checklist';
-  const out = [section('Type', true, field('This is a', seg(w, 'list.mode', [['checklist', 'Checklist'], ['notes', 'Notes']], { rerender: true })))];
+  const out = [h('div', { class: 'insp-lead' }, seg(w, 'list.mode', [['checklist', 'Checklist'], ['notes', 'Notes']], { rerender: true }))];
   if (mode === 'notes') {
     const area = h('textarea', { rows: 8, placeholder: 'Notes everyone sees…' });
     area.value = S.shared[w.id]?.text ?? c.text ?? '';
@@ -2273,25 +2315,26 @@ function checklistSection(w) {
   }
   const list = h('div', { class: 'item-list' });
   c.items.forEach((it, i) => list.append(h('div', { class: 'item-row' }, text(w, `list.items.${i}.text`, { varBtn: false, placeholder: 'Item' }), listRowTools(w, 'list.items', i, c.items.length))));
-  const addOne = h('button', { onclick: () => { mutate(() => findWidget(w.id).list.items.push({ id: uid('c'), text: '' }), { source: 'inspector' }); render(); } }, '＋ Add item');
-  const bulk = h('textarea', { rows: 3, placeholder: 'Or paste several items, one per line…' });
+  const addOne = h('button', { onclick: () => { mutate(() => findWidget(w.id).list.items.push({ id: uid('c'), text: '' }), { source: 'inspector' }); render(); } }, ic('add'), 'Add an item');
+  addOne.className = 'ib';
+  const bulk = h('textarea', { rows: 3, placeholder: 'One item per line' });
   const addMany = h('button', { onclick: () => {
     const lines = bulk.value.split('\n').map((x) => x.trim()).filter(Boolean);
     if (!lines.length) return;
     mutate(() => findWidget(w.id).list.items.push(...lines.map((text) => ({ id: uid('c'), text }))), { source: 'inspector' });
     render();
   } }, 'Add these lines');
-  out.push(section('Items', true, list, addOne, bulk, addMany));
+  out.push(section({ title: 'Items', key: 'checklist items', note: () => `${c.items.length}` }, true, list, addOne, more(w, 'Paste a list', [], bulk, addMany)));
   const day = select(w, 'list.resetDay', ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => [i, d]));
   day.addEventListener('change', () => edit(w, 'list.resetDay', parseInt(day.value, 10)));
   const time = timeField({ value: c.resetTime || '06:00', onChange: (v) => edit(w, 'list.resetTime', v) });
-  const resetRows = [field('Untick everything automatically', seg(w, 'list.reset', [['never', 'Never'], ['daily', 'Every day'], ['weekly', 'Every week']], { rerender: true }))];
+  const resetRows = [field('Untick everything', seg(w, 'list.reset', [['never', 'Never'], ['daily', 'Every day'], ['weekly', 'Every week']], { rerender: true }))];
   if (c.reset === 'weekly') resetRows.push(field('On', day, time));
   if (c.reset === 'daily') resetRows.push(field('At', time));
   resetRows.push(h('button', { onclick: () => liveOp(w.id, { op: 'reset' }) }, h('span', { class: 'material-icons' }, 'restart_alt'), ' Untick all now'));
   resetRows.push(check(w, 'list.showProgress', 'Show a progress bar', { defTrue: true }));
   resetRows.push(h('div', { class: 'hint' }, 'Ticks are shared: tick an item on one iPad and it’s ticked everywhere. Tap ↺ on the widget to untick all.'));
-  out.push(section('Resetting', true, ...resetRows));
+  out.push(section({ title: 'Starting over', note: () => ({ daily: 'Every day', weekly: 'Every week' }[c.reset] || 'By hand') }, false, ...resetRows));
   return h('div', {}, ...out);
 }
 
@@ -2299,21 +2342,22 @@ function checklistSection(w) {
 function webSection(w) {
   const c = w.web || (w.web = {});
   return section('Webpage', true,
-    field('Web address', text(w, 'web.url', { placeholder: 'e.g. 192.168.1.50:1025/stage or https://…' })),
+    field('Web address', text(w, 'web.url', { placeholder: 'e.g. 192.168.1.50:1025' })),
     h('div', { class: 'row' }, h('button', { onclick: () => { const u = String(c.url || '').trim(); if (u) window.open(/^https?:/i.test(u) ? u : 'http://' + u, '_blank'); } }, 'Open in a new tab')),
     h('div', { class: 'hint' }, 'Good for ProPresenter stage displays, Planning Center Live, OBS or vMix web controls, a projector’s web page or a weather radar. Some websites refuse to be shown inside other pages — if it stays blank, that site doesn’t allow it. Sites behind a “verify you’re human” check often loop inside a page on an iPad, because Safari hides their cookies from embedded pages: turn on the open button below and use the site in its own tab instead.'),
     slider(w, 'web.zoom', 'Zoom', 0.25, 2, 0.05, 1, '×'),
-    check(w, 'web.interactive', 'Allow touching / clicking inside the page (Operate mode)', { defTrue: true }),
-    check(w, 'web.showReload', 'Show a reload button in the corner', { defTrue: true }),
-    check(w, 'web.showOpen', 'Show a button that opens the page in its own tab'),
-    field('Reload automatically every (seconds; 0 = never)', number(w, 'web.refresh', { min: 0, max: 86400, placeholder: '0' })));
+    check(w, 'web.interactive', 'Let people tap inside the page', { defTrue: true }),
+    more(w, 'More', ['web.showReload', 'web.showOpen', 'web.refresh'],
+      check(w, 'web.showReload', 'Show a reload button', { defTrue: true }),
+      check(w, 'web.showOpen', 'Show a button to open it in its own tab'),
+      field('Reload by itself every (seconds)', number(w, 'web.refresh', { min: 0, max: 86400, placeholder: 'Never' }))));
 }
 
 
 // ---- channel strip looks (Appearance tab)
 function shapeControls(w, base) {
   const out = [field('Shape', seg(w, `${base}.shape`, [['rect', 'Square'], ['rounded', 'Rounded'], ['pill', 'Pill']], { rerender: true }))];
-  if ((getPath(w, `${base}.shape`) || 'rounded') === 'rounded') out.push(slider(w, `${base}.radius`, 'Corner radius', 0, 40, 1, 8, 'px'));
+  if ((getPath(w, `${base}.shape`) || 'rounded') === 'rounded') out.push(slider(w, `${base}.radius`, 'Corners', 0, 40, 1, 8, 'px'));
   return out;
 }
 function heightSlider(w, path, label, max) {
@@ -2334,65 +2378,60 @@ function stripNameSection(w) {
   const sp = w.strip || (w.strip = {});
   const nb = sp.name || {};
   const bar = nb.bar || 'top';
-  const body = [
-    field('Channel colour', color(w, 'strip.color', '#3b82f6'), companionColourBtn(w)),
-    field('Show the colour as a bar on the… or fill the box', seg(w, 'strip.name.bar', [['top', 'Top'], ['bottom', 'Bottom'], ['left', 'Side'], ['full', 'Fill'], ['none', 'None']], { rerender: true })),
-  ];
-  if (bar === 'top' || bar === 'bottom' || bar === 'left') body.push(slider(w, 'strip.name.barSize', 'Bar thickness', 1, 24, 1, 4, 'px'));
-  body.push(subhead('Box'));
-  body.push(field('Where', seg(w, 'strip.name.position', [['top', 'Top of the strip'], ['bottom', 'Bottom of the strip']])));
-  body.push(...shapeControls(w, 'strip.name'));
-  body.push(heightSlider(w, 'strip.name.height', 'Height', 200));
-  if (bar !== 'full') body.push(field('Box colour', color(w, 'strip.name.bg', '#1e2533'), clearBtn(w, 'strip.name.bg')));
-  body.push(field('Outline colour / width', color(w, 'strip.name.border', '#ffffff'), number(w, 'strip.name.borderWidth', { min: 1, max: 12, placeholder: '1' }), clearBtn(w, 'strip.name.border', 'None')));
-  body.push(subhead('Text'));
-  body.push(h('div', { class: 'hint' }, 'The text is the Label above (use $(…) to show the desk’s own channel name).'));
-  body.push(field('Size / colour', number(w, 'strip.name.fontSize', { min: 6, max: 120, placeholder: String(w.style?.fontSize || 14) }), color(w, 'strip.name.textColor', w.style?.fg || '#e2e8f0'), clearBtn(w, 'strip.name.textColor')));
-  body.push(field('Alignment', seg(w, 'strip.name.align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])));
-  body.push(h('div', { class: 'row wrap' }, check(w, 'strip.name.showText', 'Show the name', { defTrue: true }), check(w, 'strip.name.wrap', 'Wrap onto two lines'), check(w, 'strip.name.hidden', 'Hide the whole box', { rerender: true })));
-  // background image
   const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
   file.addEventListener('change', async () => {
     if (!file.files[0]) return;
     try { edit(w, 'strip.name.image', await fileToDataURL(file.files[0], 400), { rerender: true }); } catch { toast('Could not read that image', 'error'); }
   });
-  body.push(subhead('Background image'));
-  body.push(h('div', { class: 'row' }, h('button', { onclick: () => file.click() }, nb.image ? 'Replace image…' : 'Add image…'), file,
-    nb.image ? h('button', { class: 'danger', onclick: () => edit(w, 'strip.name.image', undefined, { rerender: true }) }, 'Remove') : null));
-  if (nb.image) {
-    body.push(field('Fit', seg(w, 'strip.name.imageFit', [['cover', 'Fill'], ['contain', 'Fit'], ['fill', 'Stretch']])));
-    body.push(slider(w, 'strip.name.imageOpacity', 'Opacity', 0.05, 1, 0.05, 1));
-    body.push(check(w, 'strip.name.textShadow', 'Shadow behind the text (easier to read over a picture)', { defTrue: true }));
-  } else body.push(h('div', { class: 'hint' }, 'e.g. a photo of the singer or a logo for the instrument.'));
-  return section('Name box', false, ...body);
+  const N = (...ks) => ks.map((k) => 'strip.name.' + k);
+  return section({ title: 'Name and color', sw: { on: !nb.hidden, set: (on) => edit(w, 'strip.name.hidden', on ? undefined : true, { rerender: true }) } }, true,
+    field('Channel color', color(w, 'strip.color', '#3b82f6'), companionColorBtn(w)),
+    field('Show the color', seg(w, 'strip.name.bar', [['top', 'Above'], ['bottom', 'Below'], ['left', 'Side'], ['full', 'Fill'], ['none', 'No']], { rerender: true })),
+    field('Name sits at the', seg(w, 'strip.name.position', [['top', 'Top of the strip'], ['bottom', 'Bottom']])),
+    h('div', { class: 'type-row' },
+      h('label', { class: 'field' }, h('span', {}, 'Size'), number(w, 'strip.name.fontSize', { min: 6, max: 120, placeholder: String(w.style?.fontSize || 14) })),
+      h('label', { class: 'field' }, h('span', {}, 'Color'), color(w, 'strip.name.textColor', w.style?.fg || '#e2e8f0')),
+      field('Alignment', iconSeg(w, 'strip.name.align', [['left', 'format_align_left', 'Left'], ['center', 'format_align_center', 'Center'], ['right', 'format_align_right', 'Right']]))),
+    check(w, 'strip.name.wrap', 'Let long names use two lines'),
+    more(w, 'Box shape and outline', N('barSize', 'shape', 'radius', 'height', 'bg', 'border', 'borderWidth', 'showText'),
+      ['top', 'bottom', 'left'].includes(bar) ? slider(w, 'strip.name.barSize', 'Color bar', 1, 24, 1, 4, 'px') : null,
+      ...shapeControls(w, 'strip.name'),
+      heightSlider(w, 'strip.name.height', 'Height', 200),
+      swatches(w, bar !== 'full' ? ['strip.name.bg', 'Box', '#1e2533'] : null, ['strip.name.border', 'Outline', '#ffffff']),
+      field('Outline width', number(w, 'strip.name.borderWidth', { min: 1, max: 12, placeholder: '1' })),
+      check(w, 'strip.name.showText', 'Show the name', { defTrue: true }),
+      h('button', { type: 'button', class: 'reset-btn', onclick: () => { mutate(() => { const x = findWidget(w.id).strip.name || {}; for (const k of ['bg', 'border', 'borderWidth', 'textColor', 'height', 'radius', 'shape', 'barSize']) delete x[k]; }, { source: 'inspector' }); render(); } }, 'Reset these')),
+    more(w, 'Picture', N('image'),
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => file.click() }, nb.image ? 'Replace…' : 'Add a picture…'), file,
+        nb.image ? h('button', { type: 'button', class: 'danger', onclick: () => edit(w, 'strip.name.image', undefined, { rerender: true }) }, 'Remove') : null),
+      ...(nb.image ? [
+        field('Fit', seg(w, 'strip.name.imageFit', [['cover', 'Fill'], ['contain', 'Fit'], ['fill', 'Stretch']])),
+        slider(w, 'strip.name.imageOpacity', 'Opacity', 0.05, 1, 0.05, 1),
+        check(w, 'strip.name.textShadow', 'Shadow behind the name', { defTrue: true }),
+      ] : [h('div', { class: 'hint keep' }, 'E.g. a photo of the singer, behind the name.')])));
 }
 
 function stripButtonLooks(w) {
   const sp = w.strip || (w.strip = {});
-  const body = [
-    field('Arrange', seg(w, 'strip.buttons.layout', [['stack', 'Stacked'], ['row', 'Side by side']])),
-    field('Where', seg(w, 'strip.buttons.position', [['top', 'Above the fader'], ['bottom', 'Below the fader']])),
-    field('Order', seg(w, 'strip.buttons.soloFirst', [[true, 'Solo first'], [false, 'Mute first']])),
-  ];
   const onKey = sp.mute?.meaning === 'on';
+  const both = sp.mute?.enabled && sp.solo?.enabled;
+  if (!sp.mute?.enabled && !sp.solo?.enabled) return null;
+  const body = [field('They sit', seg(w, 'strip.buttons.position', [['top', 'Above the fader'], ['bottom', 'Below it']]))];
+  if (both) body.push(field('Arranged', seg(w, 'strip.buttons.layout', [['stack', 'Stacked'], ['row', 'Side by side']])),
+    field('First', seg(w, 'strip.buttons.soloFirst', [[true, 'Solo'], [false, onKey ? 'ON' : 'Mute']])));
   for (const [k, noun, def] of [['mute', onKey ? 'ON' : 'Mute', onKey ? '#16a34a' : '#dc2626'], ['solo', 'Solo', '#eab308']]) {
-    const b = sp[k] || {};
-    body.push(subhead(noun + ' button'));
-    if (!b.enabled) {
-      body.push(h('div', { class: 'row' }, h('span', { class: 'hint', style: { flex: 1 } }, `The ${noun.toLowerCase()} button is off.`),
-        h('button', { onclick: () => edit(w, `strip.${k}.enabled`, true, { rerender: true }) }, `Show it`)));
-      continue;
-    }
-    body.push(field('Text', text(w, `strip.${k}.label`, { varBtn: false, placeholder: noun.toUpperCase() })));
-    body.push(field('Text size', number(w, `strip.${k}.fontSize`, { min: 6, max: 80, placeholder: 'auto' })));
-    body.push(...shapeControls(w, `strip.${k}`));
-    body.push(heightSlider(w, `strip.${k}.height`, 'Height', 140));
-    body.push(field('Colour when on / its text', color(w, `strip.${k}.color`, def), color(w, `strip.${k}.onText`, '#ffffff')));
-    body.push(field('Colour when off / its text', color(w, `strip.${k}.offBg`, '#262d3a'), color(w, `strip.${k}.offText`, '#c0c6d0'),
-      h('button', { onclick: () => { mutate(() => { const x = findWidget(w.id).strip[k]; delete x.offBg; delete x.offText; delete x.onText; }, { source: 'inspector' }); render(); } }, 'Default')));
-    body.push(h('div', { class: 'hint' }, 'What it presses and when it lights up are on the Function tab.'));
+    if (!sp[k]?.enabled) continue;
+    const B = (...ks) => ks.map((x) => `strip.${k}.${x}`);
+    if (both) body.push(subhead(`${noun} button`));
+    body.push(field('Text', text(w, `strip.${k}.label`, { varBtn: false, placeholder: noun.toUpperCase() })),
+      field('Colors', swatches(w, [`strip.${k}.color`, 'Lit', def], [`strip.${k}.onText`, 'Lit text', '#ffffff'], [`strip.${k}.offBg`, 'Unlit', '#262d3a'], [`strip.${k}.offText`, 'Unlit text', '#c0c6d0'])),
+      more(w, `${noun} size and shape`, B('fontSize', 'shape', 'radius', 'height'),
+        field('Text size', number(w, `strip.${k}.fontSize`, { min: 6, max: 80, placeholder: 'Auto' })),
+        ...shapeControls(w, `strip.${k}`),
+        heightSlider(w, `strip.${k}.height`, 'Height', 140),
+        h('button', { type: 'button', class: 'reset-btn', onclick: () => { mutate(() => { const x = findWidget(w.id).strip[k]; for (const y of ['offBg', 'offText', 'onText', 'fontSize', 'shape', 'radius', 'height']) delete x[y]; }, { source: 'inspector' }); render(); } }, 'Reset these')));
   }
-  return section(onKey ? 'ON & solo buttons' : 'Mute & solo buttons', false, ...body);
+  return section({ title: both ? (onKey ? 'ON and Solo buttons' : 'Mute and Solo buttons') : sp.mute?.enabled ? (onKey ? 'ON button' : 'Mute button') : 'Solo button', key: 'strip button looks', note: () => (sp.buttons?.position === 'bottom' ? 'Below the fader' : 'Above the fader') }, false, ...body);
 }
 
 
@@ -2413,17 +2452,17 @@ function tileSizeControls(w) {
   return h('div', { class: 'field' },
     auto('status.tileW', grid ? 'Tile width' : 'Row width', 600),
     auto('status.tileH', grid ? 'Tile height' : 'Row height', 300),
-    grid ? field('Columns (0 = as many as fit)', number(w, 'status.columns', { min: 0, max: 12, placeholder: '0' })) : null,
+    grid ? field('Columns (0 fits as many as it can)', number(w, 'status.columns', { min: 0, max: 12, placeholder: '0' })) : null,
     check(w, 'status.stretch', grid ? 'Stretch tiles to fill each row' : 'Rows fill the full width', { defTrue: true }),
     slider(w, 'status.gap', 'Space between', 0, 30, 1, 8, 'px'),
     h('div', { class: 'hint' }, 'Slide to 0 for automatic. Double-click a slider to reset it. Text size is on the Appearance tab.'));
 }
 
 
-/** "Use Companion's colour": copies the current colour of the strip's ON / Mute Companion button into the channel colour. */
-function companionColourBtn(w) {
-  const btn = h('button', { class: 'ib small-btn', title: 'Set the channel colour to the current colour of the ON / Mute button’s Companion button' },
-    h('span', { class: 'material-icons' }, 'colorize'), 'Use Companion’s colour');
+/** "Use Companion's color": copies the current color of the strip's ON / Mute Companion button into the channel color. */
+function companionColorBtn(w) {
+  const btn = h('button', { class: 'ib small-btn', title: 'Set the channel color to the current color of the ON / Mute button’s Companion button' },
+    h('span', { class: 'material-icons' }, 'colorize'), 'Copy from Companion');
   btn.addEventListener('click', async (e) => {
     e.preventDefault();
     const m = findWidget(w.id)?.strip?.mute || {};
@@ -2431,17 +2470,17 @@ function companionColourBtn(w) {
     const l = (m.action !== 'toggleVar' && m.loc) || m.fbLoc || m.loc;
     if (!m.enabled || !l) return toast('Set up the ON / Mute button’s Companion button first (Function tab)');
     const key = `${l.page}/${l.row}/${l.col}`;
-    let colour = S.buttons[key]?.color;
-    if (!colour) {
+    let color = S.buttons[key]?.color;
+    if (!color) {
       try {
         const r = await api(`/api/companion/buttons?page=${l.page}&rows=${+l.row + 1}&cols=${+l.col + 1}`);
-        colour = r.cells.find((c) => c.row === +l.row && c.col === +l.col)?.color;
+        color = r.cells.find((c) => c.row === +l.row && c.col === +l.col)?.color;
       } catch {}
     }
-    if (!colour) return toast(`Couldn’t read Companion button ${key} — is Companion connected?`, 'error');
-    if (/^#?0{6}$/.test(colour)) return toast(`Companion button ${key} is black right now — turn the channel on (or set a colour in Companion) and try again`);
-    edit(w, 'strip.color', colour, { rerender: true });
-    toast(`Channel colour set from Companion button ${key}`);
+    if (!color) return toast(`Couldn’t read Companion button ${key} — is Companion connected?`, 'error');
+    if (/^#?0{6}$/.test(color)) return toast(`Companion button ${key} is black right now — turn the channel on (or set a color in Companion) and try again`);
+    edit(w, 'strip.color', color, { rerender: true });
+    toast(`Channel color set from Companion button ${key}`);
   });
   return btn;
 }

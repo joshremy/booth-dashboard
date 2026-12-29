@@ -1,9 +1,9 @@
 // Widget style presets ("skins"): one click restyles buttons, faders, dials, meters, strips and the
 // rest to a matching look. Applying a preset does two things:
-//   1. sets the widget's colours, shape, border and typeface (normal style settings — so everything
+//   1. sets the widget's colors, shape, border and typeface (normal style settings — so everything
 //      can still be fine-tuned afterwards in the Appearance tab), and
 //   2. tags the widget with w.skin, which switches on the preset's extra details that plain
-//      colours can't express (fader caps, knurled knobs, LED-segment meters, glows…).
+//      colors can't express (fader caps, knurled knobs, LED-segment meters, glows…).
 import { S, mutate, findWidget, currentPage } from './state.js';
 import { DEFAULTS } from './widgets.js';
 
@@ -49,7 +49,7 @@ const PALETTES = {
     switchFill: '#34c759', // a classic green “on”
   },
   glass: {
-    // no colour of its own by default: the glass takes its colour from whatever is behind it (see the
+    // no color of its own by default: the glass takes its color from whatever is behind it (see the
     // skin-glass rules in app.css). The see-through tints below are kept, so choosing Solid or
     // Gradient in Widget Style tints the glass, the way Apple tints a prominent button.
     panel: { bg: '#ffffff1f', bg2: '#ffffff12', gradient: true, bgNone: true, fg: '#f8fafc', border: '#ffffff59', borderWidth: 1, shape: 'rounded', radius: 26, shadow: false, font: 'rounded' },
@@ -126,7 +126,7 @@ export function setNewWidgetSkin(key, glass = 'regular') {
 
 /**
  * Dress a widget that isn't on a page yet (a new widget, or one on a page being created) in a skin.
- * A widget already in that skin keeps its own colours (only the kind of glass follows), so a layout's
+ * A widget already in that skin keeps its own colors (only the kind of glass follows), so a layout's
  * red and green buttons survive; round widgets such as the joystick stay round.
  */
 export function dressWidget(w, key, glass = 'regular') {

@@ -18,9 +18,9 @@ Styling one widget or page differently stays possible but quiet: the last, folde
 
 ## The look
 
-- Tokens are at the top of `public/editor.css`, under `body.mode-edit`. Use them (`--panel`, `--card`, `--field`, `--line`, `--muted`, `--accent`, `--r-s/m/l`, `--ctl`, `--ring`, `--pop`), not new colours or sizes.
+- Tokens are at the top of `public/editor.css`, under `body.mode-edit`. Use them (`--panel`, `--card`, `--field`, `--line`, `--muted`, `--accent`, `--r-s/m/l`, `--ctl`, `--ring`, `--pop`), not new colors or sizes.
 - `editor.css` is for Edit mode. Never restyle anything inside `#canvas` there: widgets must look exactly as they do in Operate mode. Widgets, skins and Operate mode live in `app.css`.
-- One accent colour, for the current thing and the main action. One primary button per window.
+- One accent color, for the current thing and the main action. One primary button per window.
 - Hairlines between sections, not boxes inside boxes. Sentence case. No all-caps labels.
 - Icons are Material Icons, with a `title` and an `aria-label` when there's no text beside them.
 - On / off settings are switches (any checkbox in the editor becomes one). Two to five choices are a `.seg`.
@@ -47,3 +47,16 @@ The app is plain JavaScript and CSS with no build step, and these are React libr
 | [React Bits](https://github.com/DavidHDev/react-bits) | MIT + Commons Clause | Animated backgrounds, for page backgrounds and the inactivity screen | Not yet |
 
 **MIT + Commons Clause** (Animate UI, React Bits): take ideas only, never code. If code is ever adapted from one of the MIT projects, add its copyright line to `NOTICE.md`.
+
+## The right panel's building blocks
+
+All in `public/js/inspector.js`. Use these before inventing another control.
+
+- **Order:** what it's called, what it does, optional parts, fine tuning. A newcomer should be able to stop after the first open section.
+- **`section({ title, note, sw }, open, …)`**: `note()` sums up what's inside while it's folded (`{ warn: 'Needs a variable' }` shows in amber when something still has to be set). `sw` puts an on / off switch in the heading of an optional part. Open only the one or two sections people came for.
+- **`more(w, label, paths, …)`**: settings with a sensible default that few people change. A dot shows when one of `paths` has been changed.
+- **`choices(…)`**: one pick from two to four that need explaining (icon, name, one line). Use `seg()` when the names speak for themselves, a `select` for long lists.
+- **`swatches(…)`**: every color has its name under it. **`slider(…)`**: name, track and number on one line.
+- **Lists that grow** (actions, rule changes, status items): show only what's been added, plus one **Add…** button that opens a menu.
+- **Picking a Companion button:** `locEditor()`, picture and name first, numbers second.
+- **Words:** say what happens (“Turns red at”), not how it works (“Peak threshold”). American spelling. No symbols for “is more than”. Nothing may be cut off or run out of its box at 320 px.
