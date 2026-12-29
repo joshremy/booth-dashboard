@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" width="128" height="128" alt="Booth Dashboard app icon"></p>
+
 # Booth Dashboard
 
 A touch dashboard builder for **Bitfocus Companion**. You design buttons, faders, dials, meters and text displays on a canvas. Each one controls a button you've already made in Companion, picked by **page / row / column**. Any iPad (or other device) on the network can open the dashboard by its address and use it as a remote control.
@@ -138,7 +140,10 @@ The dashboard computer does the work: it talks to Companion, and every iPad or b
 
 1. Make sure the iPad is on the same network as the dashboard computer.
 2. In Safari, go to **`http://<the dashboard computer's IP address>:8080`**. The exact address is shown in the editor under **Settings → Screens** (and in Operate mode's ☰ menu, if it offers **Addresses**). It looks like `http://192.168.1.50:8080`.
-3. Tap **Share → Add to Home Screen**. Opening it from the home-screen icon runs it full-screen with no Safari bars, like an app.
+3. Tap **Share → Add to Home Screen**. Opening it from the home-screen icon (the blue Booth Dashboard icon, named **Booth**) runs it full-screen with no Safari bars, like an app.
+   - The first time an iPad or iPhone opens the dashboard in Safari, it shows these steps in a pop-up. **Got it** stops it coming back on that device; **Not now** asks again in a few days. It never shows in Edit mode, over a locked screen, or once the dashboard is opened from the Home Screen.
+   - In Safari, the ☰ menu's **Full screen** button reads **Home Screen** and shows the steps again (Safari can't make a page full screen any other way).
+   - Added it before 1.5.0? The Home Screen still shows the old icon: press and hold it, choose **Remove App → Remove from Home Screen**, then add it again from Safari.
 4. Optional: use iPadOS **Guided Access** (Settings → Accessibility) to lock a wall-mounted iPad to the dashboard.
 
 Other devices open in **Operate mode** (for using the dashboard, not editing it). To stop the iPads from editing, set an edit PIN (**Settings → PINs**) and choose what their ☰ menu offers (see **Locking down the ☰ menu**). To manage them all from the editor, use the **Screens** panel.

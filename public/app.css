@@ -2536,3 +2536,16 @@ body.mode-edit .trk-bar button, body.mode-edit .trk-video { cursor: default; }
 .trk-corner .trk-status { background: rgba(0,0,0,.6); padding: .2em .55em; border-radius: 6px; font-size: .82em; max-width: 100%; opacity: 1; color: #e2e8f0; }
 .trk-corner .trk-status.ok { color: var(--trk-accent, #22c55e); }
 .trk-corner .trk-status.warn { color: #fbbf24; }
+
+/* Add to Home Screen steps (homescreen.js) */
+.a2hs-modal { width: min(480px, 100%); }
+.a2hs { display: flex; flex-direction: column; gap: 16px; }
+.a2hs-top { display: flex; align-items: center; gap: 14px; }
+.a2hs-icon { width: 64px; height: 64px; border-radius: 22.5%; flex: none; box-shadow: 0 4px 14px #0006; }
+.a2hs-title { display: block; font-size: 18px; line-height: 1.25; }
+.a2hs-sub { font-size: 14px; opacity: .75; margin-top: 4px; }
+.a2hs-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.a2hs-step { display: flex; align-items: flex-start; gap: 12px; font-size: 15px; line-height: 1.45; }
+.a2hs-n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: #3b82f633; color: #93c5fd; }
+.a2hs-glyph { display: inline-flex; vertical-align: -4px; color: #60a5fa; }
+.a2hs-modal .modal-foot button { min-height: 44px; min-width: 96px; }

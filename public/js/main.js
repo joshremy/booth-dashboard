@@ -16,6 +16,7 @@ import { syncLock, lockPinDialog, lockScreens } from './lock.js';
 import { syncIdle, idleMessage, renderIdleMenu } from './idle.js';
 import { openSettings } from './settings.js';
 import { initUpdates } from './updates.js';
+import { isIOS, isHomeScreenApp, showAddToHomeScreen, maybeOfferAddToHomeScreen } from './homescreen.js';
 import { liftPage, playTransition, isTransitioning, afterTransition } from './transitions.js';
 import { renderVariablesPanel, updateVariablesPanel, toggleCompanionSheet, closeCompanionSheet } from './panels.js';
 import { h, modal, promptDialog, closePopover, confirmDialog, contextMenu } from './ui.js';
@@ -902,7 +903,12 @@ $('#op-lock').onclick = async () => {
 $('#op-lock-pin').onclick = async () => { await lockPinDialog(); renderLockOptions(); };
 $('#op-close').onclick = () => $('#op-menu').classList.add('hidden');
 $('#op-edit').onclick = () => setMode('edit');
+// On an iPad or iPhone in Safari, a page can't really go full screen: the button shows how to add the
+// dashboard to the Home Screen instead (which opens it full screen)
+const iosBrowser = isIOS() && !isHomeScreenApp();
+if (iosBrowser) $('#op-fullscreen').replaceChildren(h('span', { class: 'material-icons' }, 'add_to_home_screen'), 'Home Screen');
 $('#op-fullscreen').onclick = () => {
+  if (iosBrowser) { $('#op-menu').classList.add('hidden'); showAddToHomeScreen(); return; }
   const d = document.documentElement;
   if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
   else if (d.requestFullscreen) d.requestFullscreen().catch(() => fsHint());
@@ -910,9 +916,10 @@ $('#op-fullscreen').onclick = () => {
   else fsHint();
   $('#op-menu').classList.add('hidden');
 };
-function fsHint() {
-  toast('On iPad: tap Share → “Add to Home Screen”, then open it from the home screen for a full-screen dashboard.');
-}
+function fsHint() { showAddToHomeScreen(); }
+// Offer the Home Screen steps once on an iPad or iPhone (Operate mode, in Safari)
+maybeOfferAddToHomeScreen();
+bus.on('mode', () => { if (S.mode === 'operate') maybeOfferAddToHomeScreen(); });
 
 // ---------------------------------------------------------------- Settings (settings.js)
 bus.on('canvas-dialog', (pre) => openSettings('canvas', { pre })); // Screens panel → "use this screen's size"

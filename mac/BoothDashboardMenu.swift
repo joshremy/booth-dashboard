@@ -315,29 +315,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   // MARK: icon
-  /// The app icon's design (three squares and a fader). Normally a black-and-white template image, so macOS
-  /// colours it to match the menu bar. When an update is available it gets a red dot in the top-right corner,
-  /// like an app badge; a template image can't hold a colour, so that version is drawn in the menu bar's own
-  /// colour (white on a dark menu bar, black on a light one) and redrawn when the appearance changes.
+  /// The app icon's design in one colour: an iPad in landscape with four square buttons and two faders. The
+  /// buttons, the fader tracks and the caps are partly see-through, so they read lighter than the iPad's
+  /// outline. Normally a template image, so macOS colours it to match the menu bar (it keeps the see-through
+  /// parts). When an update is available it gets a red dot in the top-right corner, like an app badge; a
+  /// template image can't hold a colour, so that version is drawn in the menu bar's own colour (white on a
+  /// dark menu bar, black on a light one) and redrawn when the appearance changes.
   func makeMenuBarIcon(badge: Bool, dark: Bool) -> NSImage {
     let ink: NSColor = badge ? (dark ? .white : .black) : .black
-    let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-      ink.setFill()
-      for (x, y) in [(1.0, 10.0), (10.0, 10.0), (1.0, 1.0)] {
-        NSBezierPath(roundedRect: NSRect(x: x, y: y, width: 7, height: 7), xRadius: 1.8, yRadius: 1.8).fill()
+    // Drawn top-down (flipped) in an 18 × 18 point box, the same numbers as the design's SVG.
+    let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+      func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFloat, _ alpha: CGFloat) {
+        ink.withAlphaComponent(alpha).setFill()
+        NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: r, yRadius: r).fill()
       }
-      // Fader in the bottom-right corner: faint track, solid knob.
-      ink.withAlphaComponent(0.45).setFill()
-      NSBezierPath(roundedRect: NSRect(x: 12.5, y: 1, width: 2, height: 7), xRadius: 1, yRadius: 1).fill()
-      ink.setFill()
-      NSBezierPath(roundedRect: NSRect(x: 10.7, y: 3.1, width: 5.6, height: 2.1), xRadius: 1.05, yRadius: 1.05).fill()
+      // the iPad's outline
+      ink.setStroke()
+      let frame = NSBezierPath(roundedRect: NSRect(x: 0.9, y: 2.9, width: 16.2, height: 12.2), xRadius: 2.45, yRadius: 2.45)
+      frame.lineWidth = 1.5
+      frame.stroke()
+      // four square buttons
+      for (x, y) in [(2.9, 5.3), (7.0, 5.3), (2.9, 9.4), (7.0, 9.4)] as [(CGFloat, CGFloat)] {
+        box(x, y, 3.3, 3.3, 0.86, 0.45)
+      }
+      // two faders, as tall as the buttons: the track stops short of each cap, so nothing shows through it
+      let top: CGFloat = 5.3, bottom: CGFloat = 12.7
+      for (x, cap) in [(12.2, 10.335), (14.6, 8.115)] as [(CGFloat, CGFloat)] {
+        let above = cap - 0.625 - 0.55, below = cap + 0.625 + 0.55
+        box(x - 0.4, top, 0.8, above - top, 0.4, 0.3)           // the empty part of the track
+        box(x - 0.4, below, 0.8, bottom - below, 0.4, 0.55)     // the filled part, below the cap
+        box(x - 0.95, cap - 0.625, 1.9, 1.25, 0.625, 0.62)      // the cap
+      }
       if badge {
-        // Cut a gap around the dot so it stands apart from the square underneath, then draw the dot.
+        // Cut a gap around the dot so it stands apart from the outline underneath, then draw the dot.
         NSGraphicsContext.current?.compositingOperation = .clear
-        NSBezierPath(ovalIn: NSRect(x: 9.6, y: 9.6, width: 8.4, height: 8.4)).fill()
+        NSBezierPath(ovalIn: NSRect(x: 11.4, y: -0.1, width: 7.4, height: 7.4)).fill()
         NSGraphicsContext.current?.compositingOperation = .sourceOver
         NSColor.systemRed.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 11, y: 11, width: 6.4, height: 6.4)).fill()
+        NSBezierPath(ovalIn: NSRect(x: 12.6, y: 1.1, width: 5.0, height: 5.0)).fill()
       }
       return true
     }
