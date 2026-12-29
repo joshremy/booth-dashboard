@@ -21,7 +21,7 @@ Styling one widget or page differently stays possible but quiet: the last, folde
 - Tokens are at the top of `public/editor.css`, under `body.mode-edit`. Use them (`--panel`, `--card`, `--field`, `--line`, `--muted`, `--accent`, `--r-s/m/l`, `--ctl`, `--ring`, `--pop`), not new colors or sizes.
 - `editor.css` is for Edit mode. Never restyle anything inside `#canvas` there: widgets must look exactly as they do in Operate mode. Widgets, skins and Operate mode live in `app.css`.
 - One accent color, for the current thing and the main action. One primary button per window.
-- In the right panel each section is its own block with a filled heading bar (an optional part that's off is a dashed outline). Elsewhere, hairlines between sections. Never boxes inside boxes inside boxes. Sentence case. No all-caps labels.
+- In the right panel the sections of a tab form one rounded list with thin dividers. Each has an icon (`SECTION_ICONS` in `inspector.js`), and opening one folds the others. Inside a section, only lists people build (actions, rules) and Companion buttons get a box.
 - Icons are Material Icons, with a `title` and an `aria-label` when there's no text beside them.
 - On / off settings are switches (any checkbox in the editor becomes one). Two to five choices are a `.seg`.
 - Everything has a visible focus ring, works from the keyboard and closes with Esc. `modal()` handles this for windows.
@@ -53,7 +53,7 @@ The app is plain JavaScript and CSS with no build step, and these are React libr
 All in `public/js/inspector.js`. Use these before inventing another control.
 
 - **Order:** what it's called, what it does, optional parts, fine tuning. A newcomer should be able to stop after the first open section.
-- **`section({ title, note, sw }, open, …)`**: `note()` sums up what's inside while it's folded (`{ warn: 'Needs a variable' }` shows in amber when something still has to be set). `sw` puts an on / off switch in the heading of an optional part. Open only the one or two sections people came for.
+- **`section({ title, note, sw }, open, …)`**: `note()` sums up what's inside while it's folded (`{ warn: 'Needs a variable' }` shows in amber when something still has to be set). `sw` puts an on / off switch in the heading of an optional part. `open` marks the section to start with; the first one that has it opens.
 - **`more(w, label, paths, …)`**: settings with a sensible default that few people change. A dot shows when one of `paths` has been changed.
 - **`choices(…)`**: one pick from two to four that need explaining (icon, name, one line). Use `seg()` when the names speak for themselves, a `select` for long lists.
 - **`swatches(…)`**: every color has its name under it. **`slider(…)`**: name, track and number on one line.

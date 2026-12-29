@@ -170,15 +170,30 @@ function toHex(c) {
   return '#000000';
 }
 /** A collapsible section with a clear heading; opening and closing slide smoothly. */
+// Each section's icon, by its key or title. A new section needs one here (or pass { icon }).
+const SECTION_ICONS = {
+  'When tapped': 'touch_app', Safety: 'verified_user', 'When switched on': 'toggle_on', 'When switched off': 'toggle_off',
+  'Show the real state': 'sync', 'Names and direction': 'label', Fader: 'tune', 'When moved': 'tune', Scale: 'straighten',
+  'Follow the real level': 'sync', Touch: 'pan_tool_alt', 'Step buttons': 'unfold_more', Level: 'bar_chart', Meter: 'bar_chart',
+  'strip mute': 'power_settings_new', 'strip solo': 'headphones', 'What it moves': 'control_camera', 'Speed and feel': 'speed',
+  Camera: 'videocam', Framing: 'crop_free', Movement: 'directions_walk', 'On the widget': 'widgets', 'ndi video': 'videocam',
+  'What it watches': 'visibility', Arrangement: 'view_module', 'checklist items': 'checklist', 'Starting over': 'restart_alt',
+  Notes: 'sticky_note_2', Webpage: 'public', Text: 'text_fields', Icon: 'emoji_symbols', Image: 'image', 'Background picture': 'image',
+  'Colors and shape': 'palette', Colors: 'palette', 'own style': 'style', 'Name and color': 'label', 'strip button looks': 'smart_button',
+  'Match a Companion button': 'grid_view', 'Change with a variable': 'data_object',
+  'Name and place': 'label', 'page background': 'wallpaper', 'Page transition': 'animation', Arrange: 'dashboard_customize',
+};
+// The sections of a tab make one list, with one open at a time. Which one is remembered per widget type and tab.
+const openIn = {};   // 'strip/function' → the open section's key ('' = all folded)
+let openCtx = '';    // the list on screen now
+let openNext = null; // open this one at the next render (an option just added, a part just switched on)
 function section(title, open, ...body) {
-  // title: text, or { title, key, note, sw }
+  // title: text, or { title, key, icon, note, sw }
   //   note(): what's set inside, shown while it's folded: text, or { warn: text } when it still needs setting up
   //   sw: { on, set(on) }: a switch in the heading for an optional part; switched off, there's nothing to open
   const o = typeof title === 'string' ? { title } : title;
-  const key = 'insp.' + String(o.key || o.title).replace(/\s*\(\d+\)$/, '');
-  const saved = sessionStorage.getItem(key);
+  const key = String(o.key || o.title);
   const off = o.sw && !o.sw.on;
-  const isOpen = !off && (saved == null ? !!open : saved === '1');
   const bodyEl = h('div', { class: 'insp-body' }, ...(off ? [] : body));
   const noteEl = h('span', { class: 'insp-note' });
   const drawNote = () => {
@@ -191,36 +206,73 @@ function section(title, open, ...body) {
   let swEl = null;
   if (o.sw) {
     const i = h('input', { type: 'checkbox', checked: !!o.sw.on, 'aria-label': o.title, title: o.sw.on ? 'Turn off' : 'Turn on' });
-    i.addEventListener('change', () => { if (i.checked) sessionStorage.setItem(key, '1'); o.sw.set(i.checked); });
+    i.addEventListener('change', () => { if (i.checked) openNext = key; o.sw.set(i.checked); });
     swEl = h('span', { class: 'sec-switch' }, i);
   }
-  const head = h('div', { class: 'insp-section-head', ...(off ? {} : { role: 'button', tabindex: 0, 'aria-expanded': String(isOpen) }) },
+  const head = h('div', { class: 'insp-section-head', ...(off ? {} : { role: 'button', tabindex: 0, 'aria-expanded': 'false' }) },
+    h('span', { class: 'material-icons sec-ico', 'aria-hidden': 'true' }, o.icon || SECTION_ICONS[key] || 'tune'),
     h('span', { class: 'insp-title' }, o.title),
     h('span', { class: 'insp-head-tools' }),
     noteEl, swEl,
     off ? null : h('span', { class: 'material-icons insp-chev' }, 'expand_more'));
-  const d = h('div', { class: 'insp-section' + (off ? ' is-off' : '') + (isOpen ? ' open settled' : '') }, head, h('div', { class: 'insp-collapse' }, bodyEl));
+  const d = h('div', { class: 'insp-section' + (off ? ' is-off' : '') }, head, h('div', { class: 'insp-collapse' }, bodyEl));
+  d._key = key;
+  d._wants = !off && !!open;
   if (off) return d;
-  const setOpen = (opening) => {
+  const setOpen = (opening, instant) => {
     if (opening === d.classList.contains('open')) return;
-    sessionStorage.setItem(key, opening ? '1' : '0');
     head.setAttribute('aria-expanded', String(opening));
     drawNote();
     clearTimeout(d._settle);
     d.classList.remove('settled');
     if (opening) {
       d.classList.add('open');
-      d._settle = setTimeout(() => d.classList.contains('open') && d.classList.add('settled'), 320);
+      if (instant) d.classList.add('settled');
+      else d._settle = setTimeout(() => d.classList.contains('open') && d.classList.add('settled'), 320);
     } else {
       d.offsetHeight; // let the body clip before it starts shrinking
       d.classList.remove('open');
     }
   };
-  const toggle = () => setOpen(!d.classList.contains('open'));
+  const toggle = () => {
+    const opening = !d.classList.contains('open');
+    if (opening) for (const other of root.querySelectorAll('div.insp-section.open')) other._setOpen?.(false);
+    setOpen(opening);
+    openIn[openCtx] = opening ? key : '';
+    if (opening) keepInView(head);
+  };
   d._setOpen = setOpen;
   head.addEventListener('click', (e) => { if (!e.target.closest('.info-btn, .sec-switch')) toggle(); });
   head.addEventListener('keydown', (e) => { if (e.target === head && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(); } });
   return d;
+}
+/** The section above may be folding at the same moment: don't let this heading slide up out of sight. */
+function keepInView(head) {
+  const until = performance.now() + 340;
+  const step = () => {
+    if (!head.isConnected) return;
+    const top = (root.querySelector('.insp-tabs')?.getBoundingClientRect().bottom ?? root.getBoundingClientRect().top) + 8;
+    const gap = head.getBoundingClientRect().top - top;
+    if (gap < 0) root.scrollTop += gap;
+    if (performance.now() < until) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+/** Join neighbouring sections into lists, and open the one that was open here before (or the first that wants to be). */
+function buildLists(ctx) {
+  openCtx = ctx;
+  const all = [...root.querySelectorAll('div.insp-section')];
+  for (const p of new Set(all.map((d) => d.parentElement))) if (p !== root && p.tagName === 'DIV' && !p.className) p.replaceWith(...p.childNodes);
+  let list = null;
+  for (const d of all) {
+    if (!list || d.previousElementSibling !== list) { list = h('div', { class: 'insp-list' }); d.before(list); }
+    list.append(d);
+  }
+  if (openNext != null) { openIn[ctx] = openNext; openNext = null; }
+  const usable = all.filter((d) => d._setOpen);
+  const want = openIn[ctx];
+  const pick = want === '' ? null : all.some((d) => d._key === want) ? usable.find((d) => d._key === want) : usable.find((d) => d._wants);
+  pick?._setOpen(true, true);
 }
 
 const ic = (n) => h('span', { class: 'material-icons' }, n);
@@ -480,6 +532,7 @@ export function render() {
   if (!sel.length) root.append(pageInspector());
   else if (sel.length > 1) root.append(multiInspector(sel));
   else root.append(widgetInspector(sel[0]));
+  buildLists(sel.length === 1 ? `${sel[0].type}/${curTab}` : sel.length ? 'several' : 'page');
   tuckHints(root);
   renderFoot(sel.length === 1 ? sel[0] : null);
   const id = sel.map((w) => w.id).join();
@@ -1167,7 +1220,7 @@ function popupBody(w) {
     h('div', { class: 'row' },
       h('button', { type: 'button', class: 'ib', onclick: () => {
         const id = uid('o');
-        sessionStorage.setItem('insp.option ' + id, '1'); // a new one opens, ready to set up
+        openNext = 'option ' + id; // a new one opens, ready to set up
         mutate(() => { const fw = findWidget(w.id); (fw.choices.options ||= []).push({ id, label: `Option ${fw.choices.options.length + 1}`, actions: [] }); }, { source: 'inspector' });
         render();
       } }, ic('add'), 'Add an option'),
@@ -1195,7 +1248,7 @@ function optionSection(w, i) {
     h('div', { class: 'name-row' }, field('Name on its button', text(w, `choices.options.${i}.label`, { varBtn: false, placeholder: `Option ${i + 1}` })),
       h('label', { class: 'field' }, h('span', {}, 'Color'), color(w, `choices.options.${i}.color`, '#334155'))),
   ];
-  const sec = actionSection(w, { path: `choices.options.${i}.actions`, title: o.label || `Option ${i + 1}`, key: `option ${o.id || i}`, empty: 'Nothing happens for this option yet.', top, open: n <= 2 });
+  const sec = actionSection(w, { path: `choices.options.${i}.actions`, title: o.label || `Option ${i + 1}`, icon: 'radio_button_checked', key: `option ${o.id || i}`, empty: 'Nothing happens for this option yet.', top, open: n <= 2 });
   sec.querySelector('.insp-body').append(h('div', { class: 'foot-tools' }, move(-1, 'arrow_upward', 'Move up'), move(1, 'arrow_downward', 'Move down'), h('span', { class: 'grow' }), o.color ? h('button', { type: 'button', class: 'linkish', onclick: () => edit(w, `choices.options.${i}.color`, undefined, { rerender: true }) }, 'Standard color') : null, remove));
   return sec;
 }
@@ -1267,11 +1320,11 @@ function actionList(w, path, { empty = 'Nothing happens yet.', hint = 'These run
   } }, ic('play_arrow'), 'Try it');
   return [list, h('div', { class: 'row' }, add, acts.length ? test : null), acts.length > 1 ? h('div', { class: 'hint keep' }, hint) : null];
 }
-function actionSection(w, { path = 'actions', title = 'When tapped', key, empty, top = [], open = true, none = 'Nothing yet' } = {}) {
+function actionSection(w, { path = 'actions', title = 'When tapped', key, icon, empty, top = [], open = true, none = 'Nothing yet' } = {}) {
   const body = [...top, ...actionList(w, path, { empty })];
   // (an NDI video's tap actions keep their safety here; buttons have their own Safety section)
   if (path === 'actions' && w.type !== 'button' && w.actions?.length) body.push(subhead('Safety'), ...safetyControls(w));
-  return section({ title, key, note: () => actionsNote(getPath(findWidget(w.id) || w, path), none) }, open, ...body);
+  return section({ title, key, icon, note: () => actionsNote(getPath(findWidget(w.id) || w, path), none) }, open, ...body);
 }
 
 /**
@@ -1694,7 +1747,7 @@ function companionSection(w) {
       body.push(check(w, 'companion.ignoreBlack', 'Keep my colors while it’s black', { defTrue: true }));
     }
   }
-  return section({ title: 'Match a Companion button', note: () => ({ image: 'Looks like it', colors: 'Takes its colors' }[(findWidget(w.id) || w).companion?.mode] || 'Off') }, true, ...body);
+  return section({ title: 'Match a Companion button', note: () => ({ image: 'Looks like it', colors: 'Takes its colors' }[(findWidget(w.id) || w).companion?.mode] || 'Off') }, !w.rules?.length || (cm.mode && cm.mode !== 'off'), ...body);
 }
 
 // ---------------------------------------------------------------- fader / dial
@@ -2149,7 +2202,7 @@ function stripSection(w) {
     if (from === 'var') body.push(field('Variable', varField(w, `strip.${k}.var`)), field('Lit when the value is', text(w, `strip.${k}.onValue`, { varBtn: false, placeholder: 'any “on” value (1, true, on)' })));
     if (from === 'same' || from === 'other') body.push(more(w, 'When it counts as lit', [`strip.${k}.litWhen`], ...feedbackControls(w, `strip.${k}`, () => feedbackBtnLoc(findWidget(w.id)?.strip?.[k]))));
     const note = () => { const x = X()[k] || {}; return (x.action || 'press') === 'press' ? `Presses ${locName(x.loc)}` : x.varName ? `Flips ${x.varName}` : { warn: 'Needs a variable' }; };
-    return section({ title, key: 'strip ' + k, sw: partSwitch(w, `strip.${k}.enabled`), note }, false, ...body);
+    return section({ title, key: 'strip ' + k, icon: k === 'mute' && b.meaning !== 'on' ? 'volume_off' : undefined, sw: partSwitch(w, `strip.${k}.enabled`), note }, false, ...body);
   };
   const c = controlSections(w);
   return h('div', {},
