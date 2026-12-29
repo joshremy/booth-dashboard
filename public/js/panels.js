@@ -136,7 +136,7 @@ export function renderVariablesPanel(el) {
 
   el._renderList = renderMine;
   el.append(
-    h('div', { class: 'var-search' }, search, countLine),
+    h('div', { class: 'var-search' }, h('div', { class: 'search-box' }, h('span', { class: 'material-icons' }, 'search'), search), countLine),
     h('div', { class: 'var-section-title' }, h('span', { class: 'material-icons' }, 'star'), 'My variables'),
     mine,
     h('div', { class: 'var-section-title' }, h('span', { class: 'material-icons' }, 'data_object'), 'All Companion variables'),
@@ -361,9 +361,7 @@ export function companionBrowser({ current, onPick }) {
   });
 }
 
-// ---------------------------------------------------------------- "Companion" sheet (toolbar)
-/** Companion's logo, redrawn in one colour so it matches the other toolbar icons. */
-const COMPANION_LOGO = '<svg class="cmp-logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.4" cy="12" r="2.9" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9.5C7.9 6.3 10.3 4.9 14.3 4.9"/><path d="M7.2 11C9.1 9.9 11.2 9.6 14.3 9.6"/><path d="M7.2 13C9.1 14.1 11.2 14.4 14.3 14.4"/><path d="M6 14.5C7.9 17.7 10.3 19.1 14.3 19.1"/></g><g fill="currentColor"><path d="M13.9 3.2 16.7 4.9 13.9 6.6Z"/><path d="M13.9 7.9 16.7 9.6 13.9 11.3Z"/><path d="M13.9 12.7 16.7 14.4 13.9 16.1Z"/><path d="M13.9 17.4 16.7 19.1 13.9 20.8Z"/><circle cx="20.1" cy="4.9" r="2"/><circle cx="20.1" cy="9.6" r="2"/><circle cx="20.1" cy="14.4" r="2"/><circle cx="20.1" cy="19.1" r="2"/></g></svg>';
+// ---------------------------------------------------------------- left rail → Companion
 /** Add a dashboard button for a Companion button, centred on `at` (canvas coords) if given. */
 function addCompanionButton(l, { at = null, mirror = true } = {}) {
   const loc = { page: l.page, row: l.row, col: l.col };
@@ -395,14 +393,13 @@ function pointButtonAt(id, l) {
   bus.emit('selection');
 }
 
-let sheet = null;
-export function closeCompanionSheet() {
-  if (!sheet) return;
-  sheet.cleanup();
-  sheet = null;
-}
-export function toggleCompanionSheet(anchor, { canvasPoint } = {}) {
-  if (sheet) return closeCompanionSheet();
+let redrawMode = null;
+bus.on('selection', () => redrawMode?.());
+/** Left rail → Companion: Companion's own pages, to tap or drag buttons from. fresh: read them again. */
+export function renderCompanionPanel(el, { canvasPoint, fresh = false }) {
+  if (el.childElementCount && !fresh) return;
+  el.replaceChildren();
+  if (fresh) pagesCache = null;
   const mirror = h('input', { type: 'checkbox', checked: ls.get('cLook', true) });
   mirror.addEventListener('change', () => ls.set('cLook', mirror.checked));
   const selBtn = () => { const sel = [...S.selection].map(findWidget).filter(Boolean); return sel.length === 1 && sel[0].type === 'button' ? sel[0] : null; };
@@ -453,39 +450,9 @@ export function toggleCompanionSheet(anchor, { canvasPoint } = {}) {
       });
     });
     toast(`Added ${cells.length} buttons from page ${view.page()}`);
-  } }, h('span', { class: 'material-icons' }, 'grid_on'), ' Add whole page');
-  const el = h('div', { class: 'csheet' },
-    h('div', { class: 'csheet-head' },
-      h('b', {}, h('span', { class: 'cmp-logo-wrap', html: COMPANION_LOGO }), 'Add from Companion'),
-      h('button', { class: 'icon-btn', title: 'Close (Esc)', onclick: closeCompanionSheet }, h('span', { class: 'material-icons' }, 'close'))),
-    view,
-    h('div', { class: 'csheet-foot' },
-      h('label', { class: 'inline-check' }, mirror, 'Look exactly like the Companion button (live image + feedbacks)'),
-      addPage),
-    modeBox);
-  document.body.append(el);
-  const r = anchor.getBoundingClientRect();
-  el.style.left = Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 8, r.left)) + 'px';
-  el.style.top = r.bottom + 6 + 'px';
-  anchor.classList.add('open');
-  const outside = (e) => {
-    if (el.contains(e.target) || anchor.contains(e.target) || e.target.closest('.modal-back, .ctx-menu, .toast')) return;
-    if (document.body.classList.contains('dragging-companion')) return;
-    closeCompanionSheet(); // any click outside the pop-up closes it
-  };
-  const key = (e) => { if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('input'))) closeCompanionSheet(); };
-  const onSel = () => renderMode();
-  bus.on('selection', onSel);
-  setTimeout(() => document.addEventListener('pointerdown', outside, true));
-  document.addEventListener('keydown', key);
-  sheet = {
-    cleanup() {
-      el.remove();
-      anchor.classList.remove('open');
-      document.removeEventListener('pointerdown', outside, true);
-      document.removeEventListener('keydown', key);
-      bus.off('selection', onSel);
-      sheet = null;
-    },
-  };
+  } }, h('span', { class: 'material-icons' }, 'grid_on'), 'Add this whole page');
+  el.append(modeBox, view,
+    h('label', { class: 'inline-check' }, mirror, 'Look like the Companion button (live picture and feedbacks)'),
+    addPage);
+  redrawMode = () => { if (!el.classList.contains('hidden')) renderMode(); };
 }

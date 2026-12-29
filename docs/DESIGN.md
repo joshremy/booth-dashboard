@@ -1,0 +1,49 @@
+# Design guide
+
+How Booth Dashboard's editor looks and behaves, and where its ideas come from. Read this before adding or changing anything people see, so the app stays consistent.
+
+## Where things go
+
+| Place | What belongs there |
+| --- | --- |
+| **Left rail** (Add, Companion, Layers, Variables) | Things to bring in or look up. One panel at a time; it floats over the canvas on screens up to 1250 px wide. |
+| **Right panel** | Only what's selected: the widget, several widgets, or the page. Nothing else. |
+| Right panel tabs | **Function → Appearance → Feedback**, one row, never tabs inside tabs. Picking a widget always opens Function. |
+| Right panel footer | Position, size, stacking, lock and hide. Always in view. |
+| **Toolbar** | Undo, View, search, Companion status, Automation, Screens, Settings, Operate. No widget buttons. |
+| **Settings** | Anything that applies to the whole dashboard. **Style** is first: people choose it once, there. |
+| **⌘K** | Everything. A new widget goes in `ADD_GROUPS` (`addpanel.js`), a new setting in `TOPICS` with search words (`settings.js`), a new command in `paletteItems()` (`main.js`). |
+
+Styling one widget or page differently stays possible but quiet: the last, folded section of Appearance, and **Restyle this page…** in the page panel.
+
+## The look
+
+- Tokens are at the top of `public/editor.css`, under `body.mode-edit`. Use them (`--panel`, `--card`, `--field`, `--line`, `--muted`, `--accent`, `--r-s/m/l`, `--ctl`, `--ring`, `--pop`), not new colours or sizes.
+- `editor.css` is for Edit mode. Never restyle anything inside `#canvas` there: widgets must look exactly as they do in Operate mode. Widgets, skins and Operate mode live in `app.css`.
+- One accent colour, for the current thing and the main action. One primary button per window.
+- Hairlines between sections, not boxes inside boxes. Sentence case. No all-caps labels.
+- Icons are Material Icons, with a `title` and an `aria-label` when there's no text beside them.
+- On / off settings are switches (any checkbox in the editor becomes one). Two to five choices are a `.seg`.
+- Everything has a visible focus ring, works from the keyboard and closes with Esc. `modal()` handles this for windows.
+- Motion is short (0.1–0.3 s), shows what changed, and stops under Reduce Motion. Helpers are in `motion.js`.
+- Something destructive gets **Undo** in its message (`toast(msg, '', { action })`) rather than a question first, when undo can bring it back.
+
+## Design references
+
+The app is plain JavaScript and CSS with no build step, and these are React libraries, so nothing is installed or copied from them. We borrow patterns and write our own version. When a feature needs a new component, look here first.
+
+| Project | License | Use it for | In the app now |
+| --- | --- | --- | --- |
+| [shadcn/ui](https://github.com/shadcn-ui/ui) | MIT | Tokens, proportions, form controls, cards, tabs | The token set and every shared control in `editor.css` |
+| [Base UI](https://github.com/mui/base-ui) | MIT | How dialogs, menus, tabs and switches behave with a keyboard and screen reader | `modal()`, tab arrow keys, roles and labels |
+| [Sonner](https://github.com/emilkowalski/sonner) | MIT | Messages | `toast()`: stacking, fan-out on hover, action button |
+| [cmdk](https://github.com/dip/cmdk) | MIT | Command palette | `palette.js` (⌘K) |
+| [NumberFlow](https://github.com/barvian/number-flow) | MIT | Numbers that change | `flowNumber()`: the Screens count |
+| [Animate UI](https://github.com/imskyleen/animate-ui) | MIT + Commons Clause | Small transitions on tabs, switches, menus | `slidePill()`: the tab underline |
+| [BoardUI](https://github.com/BoardUI/boardui) | MIT (Pro parts aren't) | Settings windows, sidebars, tree views, data tables | Settings' grouped topic list |
+| [AffectUI](https://github.com/flohoeller/affectui) | MIT (Pro parts aren't) | Segmented controls, progress trackers, loaders | Not yet |
+| [Bencho](https://github.com/cabralorenzo/bencho) | MIT (not its name, logo or photos) | Sliders, slide-to-confirm, checklists, press feedback: good for widgets | Not yet |
+| [Magic UI](https://github.com/magicuidesign/magicui) | MIT | Celebratory or showcase moments. Sparingly: this is a tool used live | Not yet |
+| [React Bits](https://github.com/DavidHDev/react-bits) | MIT + Commons Clause | Animated backgrounds, for page backgrounds and the inactivity screen | Not yet |
+
+**MIT + Commons Clause** (Animate UI, React Bits): take ideas only, never code. If code is ever adapted from one of the MIT projects, add its copyright line to `NOTICE.md`.

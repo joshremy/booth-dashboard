@@ -1,9 +1,9 @@
 // App shell: boot, layout/scaling, modes, page tabs, settings, operate menu.
 import { opMenu, homeButtonOn } from './state.js';
 import { S, bus, api, connectEvents, reportScreen, device, currentPage, setPage, mutate, undo, redo, canUndo, canRedo, toast, ls, uid, saveNow, topPages, subpagesOf, pageRoot, pageParent, pageLabel, pagesInOrder } from './state.js';
-import { createWidgetEl, repaintForVars, repaintForButtons, paint, CAMERA_TOOLS, TOOL_ITEMS, toolMenu, pageBgCss, paintPageFill } from './widgets.js';
-import { initEditor, drawHandles, addWidget, addCameraTool, layersTopFirst, nextVarName, canvasPoint } from './editor.js';
-import { renderLayersPanel } from './layers.js';
+import { createWidgetEl, repaintForVars, repaintForButtons, paint, WIDGET_ICONS, TYPES, pageBgCss, paintPageFill } from './widgets.js';
+import { initEditor, drawHandles, layersTopFirst, nextVarName, canvasPoint } from './editor.js';
+import { renderLayersPanel, layerName } from './layers.js';
 import { syncNdi } from './ndi.js';
 import { syncTrack } from './track.js';
 import { updatePtzBadge } from './ptz.js';
@@ -14,11 +14,14 @@ import { openAutomation } from './automation.js';
 import { openScreens, operateCount } from './screens.js';
 import { syncLock, lockPinDialog, lockScreens } from './lock.js';
 import { syncIdle, idleMessage, renderIdleMenu } from './idle.js';
-import { openSettings } from './settings.js';
+import { openSettings, settingsIndex } from './settings.js';
+import { renderAddPanel, ADD_GROUPS } from './addpanel.js';
+import { openPalette, closePalette } from './palette.js';
+import { flowNumber } from './motion.js';
 import { initUpdates } from './updates.js';
 import { isIOS, isHomeScreenApp, showAddToHomeScreen, maybeOfferAddToHomeScreen } from './homescreen.js';
 import { liftPage, playTransition, isTransitioning, afterTransition } from './transitions.js';
-import { renderVariablesPanel, updateVariablesPanel, toggleCompanionSheet, closeCompanionSheet } from './panels.js';
+import { renderVariablesPanel, updateVariablesPanel, renderCompanionPanel } from './panels.js';
 import { h, modal, promptDialog, closePopover, confirmDialog, contextMenu } from './ui.js';
 import { SKINS, newWidgetSkin, newWidgetGlass, dressWidget, dressMenus } from './skins.js';
 
@@ -31,7 +34,7 @@ let scale = 1;
 function layout() {
   if (!S.dashboard) return;
   const c = S.dashboard.canvas;
-  const pad = S.mode === 'edit' ? 28 : 0;
+  const pad = S.mode === 'edit' ? 20 : 0;
   const r = stage.getBoundingClientRect();
   scale = Math.max(0.05, Math.min((r.width - pad * 2) / c.width, (r.height - pad * 2) / c.height));
   const ox = Math.round((r.width - c.width * scale) / 2);
@@ -59,6 +62,7 @@ function renderCanvas() {
   for (const w of widgets) canvas.append(createWidgetEl(w));
   // Edit mode: show where Operate mode's ☰ and home buttons sit (and the status bar), so nothing important ends up under them
   if (S.mode === 'edit') drawOpPreview();
+  renderStartHere();
   drawHandles();
   syncNdi(canvas);
   syncTrack(canvas);
@@ -294,15 +298,49 @@ function relayoutSoon() {
   reportScreen(); // the room left for the dashboard may have changed (Screens panel → Details)
 }
 
+// The left panel: one at a time, from the rail. Remembered on this computer ('' = closed).
+const LEFT = { add: 'Add', companion: 'Companion buttons', layers: 'Layers', variables: 'Variables' };
+const leftPanel = () => { const p = ls.get('leftPanel', floating() ? '' : 'add'); return LEFT[p] ? p : ''; };
+const floating = () => matchMedia('(max-width: 1250px)').matches; // over the canvas instead of beside it (iPad)
+let leftShown = null;
+function openLeft(name) {
+  ls.set('leftPanel', name || '');
+  renderLeft();
+}
+function renderLeft() {
+  const cur = S.mode === 'edit' ? leftPanel() : '';
+  const opening = cur !== leftShown;
+  leftShown = cur;
+  $('#leftbar').classList.toggle('hidden', !cur);
+  $('#leftbar').dataset.panel = cur;
+  $('#left-title').textContent = LEFT[cur] || '';
+  document.querySelectorAll('#rail [data-left]').forEach((b) => { b.classList.toggle('active', b.dataset.left === cur); b.setAttribute('aria-expanded', String(b.dataset.left === cur)); });
+  for (const n of Object.keys(LEFT)) $('#side-' + n).classList.toggle('hidden', n !== cur);
+  if (cur === 'add') renderAddPanel($('#side-add'), { addPage: () => addPageDialog() });
+  if (cur === 'companion') renderCompanionPanel($('#side-companion'), { canvasPoint, fresh: opening });
+  if (cur === 'layers') renderLayersPanel($('#side-layers'));
+  if (cur === 'variables' && opening) renderVariablesPanel($('#side-variables'));
+}
 function renderSide() {
-  let active = ls.get('side', 'inspector');
-  if (!['inspector', 'variables', 'layers'].includes(active)) active = 'inspector'; // the old Companion tab moved to the toolbar
-  document.querySelectorAll('.side-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.side === active));
-  for (const n of ['inspector', 'variables', 'layers']) $('#side-' + n).classList.toggle('hidden', n !== active);
-  if (S.mode !== 'edit') return;
-  if (active === 'inspector') inspector.render();
-  if (active === 'variables') renderVariablesPanel($('#side-variables'));
-  if (active === 'layers') renderLayersPanel($('#side-layers'));
+  renderLeft();
+  if (S.mode === 'edit') inspector.render();
+}
+
+/** An empty page says how to begin. */
+function renderStartHere() {
+  const el = $('#start-here');
+  const show = S.mode === 'edit' && !currentPage().widgets.length;
+  el.classList.toggle('hidden', !show);
+  if (!show || el.childElementCount) return;
+  const go = (icon, label, what, run) => h('button', { type: 'button', onclick: run }, h('span', { class: 'material-icons' }, icon), h('span', {}, h('b', {}, label), h('small', {}, what)));
+  el.append(h('div', { class: 'start-card' },
+    h('b', { class: 'start-title' }, 'Build this page'),
+    h('div', { class: 'start-opts' },
+      go('grid_view', 'Use my Companion buttons', 'Bring them in one by one, or a whole page', () => openLeft('companion')),
+      go('add_box', 'Add a widget', 'Buttons, faders, meters, video…', () => { openLeft('add'); $('#side-add input').focus(); }),
+      go('dashboard_customize', 'Start from a layout', 'Ready-made pages to fill in', () => addPageDialog()),
+      go('palette', 'Choose a style', 'How everything you add will look', () => openSettings('styles')))));
+  el.addEventListener('pointerdown', (e) => { if (e.target.closest('.start-card')) e.stopPropagation(); });
 }
 
 function renderAll() {
@@ -316,9 +354,6 @@ function renderAll() {
   updateUndo();
   // layout after the DOM has settled (toolbar/sidebar visibility changes the stage size)
   relayoutSoon();
-  $('#chk-snap').checked = !!S.dashboard.canvas.snap;
-  $('#chk-guides').checked = !!S.dashboard.canvas.guides;
-  $('#chk-statusbar').checked = !!S.dashboard.canvas.statusBar;
   updateHomeBtn();
   applyOpMenu();
   syncLock();
@@ -409,8 +444,8 @@ bus.on('page', () => {
 });
 bus.on('selection', () => {
   drawHandles();
-  if (ls.get('side', 'inspector') === 'inspector') inspector.render();
-  if (ls.get('side', 'inspector') === 'layers') renderLayersPanel($('#side-layers'));
+  if (S.mode === 'edit') inspector.render();
+  if (leftShown === 'layers') renderLayersPanel($('#side-layers'));
 });
 bus.on('changed', ({ render, source }) => {
   updateUndo();
@@ -423,8 +458,8 @@ bus.on('changed', ({ render, source }) => {
   }
   renderTabs();
   renderCanvas();
-  if (source !== 'inspector' && source !== 'vars' && ls.get('side', 'inspector') === 'inspector') inspector.render();
-  if (ls.get('side', 'inspector') === 'layers') renderLayersPanel($('#side-layers'));
+  if (S.mode === 'edit' && source !== 'inspector' && source !== 'vars') inspector.render();
+  if (leftShown === 'layers') renderLayersPanel($('#side-layers'));
   layout();
 });
 // live updates that arrive mid-transition are held (merged) and applied when it ends
@@ -435,7 +470,7 @@ bus.on('vars', (changed) => {
     afterTransition(() => { const v = heldVars; heldVars = null; if (v) repaintForVars(canvas, v === true ? null : v); });
   } else repaintForVars(canvas, changed);
   inspector.updateLive();
-  updateVariablesPanel($('#side-variables'));
+  if (leftShown === 'variables') updateVariablesPanel($('#side-variables'));
 });
 // live checklist / notes state and Status Board checks
 bus.on('shared', (id) => {
@@ -554,6 +589,7 @@ bus.on('status', renderStatus);
 bus.on('save-state', (t) => ($('#save-state').textContent = t));
 bus.on('need-pin', () => setMode('operate'));
 
+let wasOk = null;
 function renderStatus() {
   const ok = S.serverConnected && S.status.ok;
   for (const d of [$('#status-dot'), $('#status-dot-2')]) d.classList.toggle('ok', ok);
@@ -561,13 +597,19 @@ function renderStatus() {
   $('#status-dot').title = text + (S.status.error ? '\n' + S.status.error : '');
   $('#op-status-text').textContent = S.status.ok && S.serverConnected && !opMenu('address') ? 'Companion connected' : text; // (the ☰ menu leaves the address out unless Settings → Screens offers it)
   const banner = $('#banner');
+  // in the editor the toolbar says it, so the canvas stays clear
+  $('#btn-status').classList.toggle('ok', ok);
+  $('#btn-status').title = $('#status-dot').title;
+  $('#status-label').textContent = !S.serverConnected ? 'Reconnecting…' : ok ? 'Companion' : 'Companion offline';
+  if (wasOk === false && ok && leftShown === 'companion') renderCompanionPanel($('#side-companion'), { canvasPoint, fresh: true });
+  wasOk = ok;
   banner.classList.toggle('hidden', ok);
   banner.textContent = !S.serverConnected ? '⚠ Reconnecting to the dashboard computer…' : '⚠ Companion is not connected — buttons won’t do anything';
 }
 
 // ---------------------------------------------------------------- modes
 async function setMode(mode) {
-  if (mode === 'operate') closeCompanionSheet();
+  closePalette();
   if (mode === 'edit' && S.settings.hasPin && !S.settings.isLocal) {
     let ok = false;
     if (S.editPin) ok = await api('/api/auth', { method: 'POST', body: { pin: S.editPin } }).then(() => true, () => false);
@@ -593,52 +635,54 @@ async function setMode(mode) {
 }
 
 // ---------------------------------------------------------------- toolbar
-document.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => {
-  addWidget(b.dataset.add);
-  ls.set('side', 'inspector');
-  renderSide();
-}));
-$('#btn-camera-tools').onclick = (e) => {
+document.querySelectorAll('#rail [data-left]').forEach((b) => { b.onclick = () => openLeft(leftPanel() === b.dataset.left ? '' : b.dataset.left); });
+$('#left-close').onclick = () => openLeft('');
+// floating over the canvas, it gets out of the way when you go back to the canvas
+stage.addEventListener('pointerdown', () => { if (S.mode === 'edit' && leftShown && floating()) openLeft(''); }, true);
+bus.on('left-panel', openLeft);
+const VIEW = [
+  ['snap', 'Snap to grid', 'grid_4x4', 'grid align'],
+  ['guides', 'Snap to guides', 'border_inner', 'align middle thirds quarters other widgets'],
+  ['statusBar', 'Show the iPad’s status bar', 'signal_wifi_4_bar', 'time wifi battery'],
+];
+const flipView = (k) => mutate((d) => (d.canvas[k] = !d.canvas[k]));
+$('#btn-view').onclick = (e) => {
   const r = e.currentTarget.getBoundingClientRect();
-  contextMenu(r.left, r.bottom + 4, [
-    { header: 'PTZ camera controls' },
-    ...CAMERA_TOOLS.flatMap((t, i, all) => [
-      ...(t.group && t.group !== all[i - 1]?.group ? ['-', { header: t.group }] : []),
-      { label: t.label, icon: t.icon, onClick: () => { addCameraTool(t.key); ls.set('side', 'inspector'); renderSide(); } },
-    ]),
+  contextMenu(r.left, r.bottom + 6, [
+    ...VIEW.map(([k, label, icon]) => ({ label, icon, checked: !!S.dashboard.canvas[k], onClick: () => flipView(k) })),
+    '-',
+    { label: 'Canvas size and grid…', icon: 'aspect_ratio', onClick: () => openSettings('canvas') },
   ]);
 };
-// Toolbar strip: fade the edge that has more buttons, and let the mouse wheel scroll it sideways
-{
-  const strip = $('#tb-scroll');
-  const edges = () => {
-    strip.classList.toggle('more-left', strip.scrollLeft > 2);
-    strip.classList.toggle('more-right', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
-  };
-  strip.addEventListener('scroll', edges, { passive: true });
-  window.addEventListener('resize', edges);
-  new ResizeObserver(edges).observe(strip);
-  strip.addEventListener('wheel', (e) => {
-    if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    strip.scrollLeft += e.deltaY;
-    e.preventDefault();
-    edges();
-  }, { passive: false });
-  setTimeout(edges, 300);
+$('#btn-status').onclick = () => openSettings('companion');
+
+// ---------------------------------------------------------------- find anything (⌘K)
+function paletteItems() {
+  const go = (group, icon, label, run, more = {}) => ({ group, icon, label, run, ...more });
+  const out = [];
+  for (const [g, items] of ADD_GROUPS) for (const it of items) out.push(go('Add', it.icon, `Add ${it.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`, () => it.add(null), { hint: it.what, words: `${it.words} ${g} new widget`, quiet: g !== 'Controls' }));
+  for (const p of pagesInOrder()) out.push(go('Pages', 'web', pageLabel(p), () => setPage(p.id), { words: 'go to page', hint: p === currentPage() ? 'You’re here' : '' }));
+  out.push(go('Pages', 'add', 'Add a page', () => addPageDialog(), { words: 'new layout preset template' }));
+  for (const p of S.dashboard.pages) for (const w of p.widgets) out.push(go('Widgets', WIDGET_ICONS[w.type], layerName(w), () => { if (p.id !== S.pageId) setPage(p.id); S.selection = new Set([w.id]); bus.emit('selection'); }, { hint: `${TYPES[w.type]} on ${p.name}`, words: `${TYPES[w.type]} select edit`, quiet: true }));
+  for (const s of settingsIndex()) out.push(go('Settings', s.icon, s.label, () => openSettings(s.topic), { hint: s.hint, words: s.words }));
+  for (const [k, label] of Object.entries(LEFT)) out.push(go('Open', { add: 'add_box', companion: 'grid_view', layers: 'layers', variables: 'data_object' }[k], label, () => openLeft(k), { words: 'panel show' }));
+  out.push(
+    go('Open', 'schedule', 'Automation', () => openAutomation(), { words: 'schedule event timer' }),
+    go('Open', 'devices', 'Screens', () => openScreens(), { words: 'ipad devices connected preview' }));
+  if (S.selection.size) out.push(
+    go('Selected widget', 'bolt', 'Function', () => inspector.showTab('function'), { words: 'actions does edit' }),
+    go('Selected widget', 'palette', 'Appearance', () => inspector.showTab('look'), { words: 'text colour color icon font style edit' }),
+    go('Selected widget', 'sensors', 'Feedback', () => inspector.showTab('feedback'), { words: 'rules companion edit' }));
+  for (const [k, label, icon, words] of VIEW) out.push(go('View', icon, label, () => flipView(k), { hint: S.dashboard.canvas[k] ? 'On' : 'Off', words, quiet: true }));
+  out.push(
+    go('Do', 'play_arrow', 'Switch to Operate mode', () => setMode('operate'), { shortcut: '⌘E', words: 'run preview live' }),
+    go('Do', 'undo', 'Undo', undo, { shortcut: '⌘Z', quiet: true }), go('Do', 'redo', 'Redo', redo, { shortcut: '⇧⌘Z', quiet: true }));
+  return out;
 }
-$('#btn-from-companion').onclick = (e) => toggleCompanionSheet(e.currentTarget, { canvasPoint });
-$('#btn-tools').onclick = (e) => {
-  const r = e.currentTarget.getBoundingClientRect();
-  contextMenu(r.left, r.bottom + 4, [
-    ...toolMenu((t) => { const w = addCameraTool(t.key); ls.set('side', 'inspector'); renderSide(); if (t.key === 'image') inspector.chooseImage(w); }),
-  ]);
-};
+$('#btn-search').onclick = () => openPalette(paletteItems);
 $('#btn-undo').onclick = undo;
 $('#btn-redo').onclick = redo;
 $('#btn-operate').onclick = () => setMode('operate');
-$('#chk-snap').onchange = (e) => mutate((d) => (d.canvas.snap = e.target.checked));
-$('#chk-guides').onchange = (e) => mutate((d) => (d.canvas.guides = e.target.checked));
-$('#chk-statusbar').onchange = (e) => mutate((d) => (d.canvas.statusBar = e.target.checked));
 $('#btn-settings').onclick = () => openSettings();
 $('#btn-automation').onclick = () => openAutomation();
 $('#btn-screens').onclick = () => openScreens();
@@ -646,7 +690,7 @@ $('#btn-screens').onclick = () => openScreens();
 bus.on('screens', () => {
   const n = operateCount(), el = $('#screens-count');
   el.hidden = !n;
-  el.textContent = n;
+  flowNumber(el, n);
   $('#btn-screens').title = `Screens: ${S.screens.length} connected, ${n} other${n === 1 ? '' : 's'} in Operate mode`;
 });
 $('#btn-add-page').onclick = () => addPageDialog();
@@ -742,7 +786,7 @@ function addPageDialog(opts = {}) {
     }
     cards.append(h('div', { class: 'tpl-section-title' }, presets.length ? 'Built-in layouts' : 'Layouts'), grid);
     if (!presets.length) cards.append(h('div', { class: 'hint' }, h('span', { class: 'material-icons', style: { fontSize: '15px', verticalAlign: '-3px' } }, 'bookmark_add'),
-      ' Tip: to reuse a page you’ve made, click an empty spot on its canvas and choose “Save as preset…” in Properties (or right-click its page tab). It’ll show up here.'));
+      ' Tip: to reuse a page you’ve made, click an empty spot on its canvas and choose “Save as preset…” (or right-click its page tab). It’ll show up here.'));
   };
   renderCards();
   pick('blank', '');
@@ -817,15 +861,12 @@ async function createPage(tpl, name, link, parent = null, style = null) {
   setPage(p.id);
   if (tpl !== 'blank') toast(`Added “${name}” — tap any widget to customise it`);
 }
-document.querySelectorAll('.side-tabs button').forEach((b) => b.addEventListener('click', () => {
-  ls.set('side', b.dataset.side);
-  renderSide();
-}));
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
     e.preventDefault();
     setMode(S.mode === 'edit' ? 'operate' : 'edit');
   }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && S.mode === 'edit' && S.dashboard) { e.preventDefault(); openPalette(paletteItems); }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveNow(); }
   if ((e.metaKey || e.ctrlKey) && e.key === ',' && S.mode === 'edit') { e.preventDefault(); openSettings(); }
 });
@@ -938,7 +979,7 @@ document.addEventListener('pointerdown', () => S.mode === 'operate' && requestWa
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => { if (S.mode === 'operate') e.preventDefault(); });
 document.addEventListener('touchmove', (e) => {
-  if (!e.target.closest('.side-panel, .modal-body, .op-menu-card, .pop-list, #page-tabs, .cl-items, textarea.notes, .status-items, .ctx-menu')) e.preventDefault();
+  if (!e.target.closest('.side-panel, .cmdk-list, .modal-body, .op-menu-card, .pop-list, #page-tabs, .cl-items, textarea.notes, .status-items, .ctx-menu')) e.preventDefault();
 }, { passive: false });
 document.addEventListener('contextmenu', (e) => { if (S.mode === 'operate' || e.target.closest('#canvas')) e.preventDefault(); });
 

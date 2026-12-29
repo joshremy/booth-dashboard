@@ -38,7 +38,7 @@ The easiest way to get it is the ready-built app from this repository's **Releas
 
 **The Companion module** is attached to each release as `booth-dashboard-companion-module-<version>.tgz`. It's also inside the app: choose **Save Companion Module…** in its menu, or **Download module** in **Settings → Companion** (which also shows whether Companion's copy is up to date).
 
-**Already running Booth Dashboard from its project folder** (built from source, in `~/Desktop/Booth Dashboard`)? The first time the downloaded app runs, it copies your dashboard, settings and backups from `~/Desktop/Booth Dashboard/data` (macOS may ask whether it can look in your Desktop folder). The old folder isn't changed, so check everything looks right before you delete it. If you used **Launch at Login**, it switches over to the downloaded app. Run only one of the two at a time. If your old folder was somewhere else, quit the app and copy the contents of its `data` folder into the folder **Show Data Folder** opens, or use **Settings → Network & backup → Export / Import**.
+**Already running Booth Dashboard from its project folder** (built from source, in `~/Desktop/Booth Dashboard`)? The first time the downloaded app runs, it copies your dashboard, settings and backups from `~/Desktop/Booth Dashboard/data` (macOS may ask whether it can look in your Desktop folder). The old folder isn't changed, so check everything looks right before you delete it. If you used **Launch at Login**, it switches over to the downloaded app. Run only one of the two at a time. If your old folder was somewhere else, quit the app and copy the contents of its `data` folder into the folder **Show Data Folder** opens, or use **Settings → Network and backup → Export / Import**.
 
 ### The macOS security warning
 
@@ -126,7 +126,7 @@ The menu bar app's source is `mac/BoothDashboardMenu.swift`. Run `mac/build.sh` 
 
 1. **In Companion,** turn on the HTTP API (**Settings → Protocols → HTTP API**). For live button pictures, also allow **Satellite subscriptions** (Settings → Satellite).
 2. **In Booth Dashboard,** open **Settings → Companion**. Leave the address blank to find Companion on this computer automatically, or type the address of the computer Companion runs on. The port is Companion's web interface port (8000 unless you changed it). Press **Save changes**; the status at the top turns green when it's connected.
-3. **Add controls:** the **Companion** button at the left of the toolbar shows your Companion pages; tap or drag a button onto the canvas. Or add a widget from the toolbar and pick its Companion button (page / row / column) in **Properties → Function**.
+3. **Add controls:** **Companion**, on the left, shows your Companion pages; tap or drag a button onto the canvas. Or tap or drag a widget from **Add** and pick its Companion button (page / row / column) under **Function** on the right. **⌘K** finds any widget, page, setting or command by name.
 
 Faders and dials talk to Companion through custom variables; see **Faders, dials & channel strips → Companion variables** below. To have Companion control the screens instead, install the included module (see **Controlling Booth Dashboard from Companion**).
 
@@ -171,7 +171,7 @@ Tick **Link the buttons to Companion page N** to wire the template's buttons to 
 
 ### Your own presets
 
-To reuse a page you've built, click an empty spot on its canvas and choose **Save as preset…** in Properties (or right-click its page tab → **Save as preset…**). Give it a name and, optionally, a description.
+To reuse a page you've built, click an empty spot on its canvas and choose **Save as preset…** on the right (or right-click its page tab → **Save as preset…**). Give it a name and, optionally, a description.
 
 - It appears under **Your presets** at the top of **＋ Page**, on every device. Presets are saved in `data/dashboard.json` and included in its backups.
 - A preset keeps everything about the page: widgets, looks, actions, Companion links and the page background. The Companion link checkbox doesn't apply to presets. Choose **As designed** under Widget style to get its looks exactly as saved, or a skin to restyle it.
@@ -184,9 +184,9 @@ To reuse a page you've built, click an empty spot on its canvas and choose **Sav
 
 - **Edit mode** is where you add, move, resize and style widgets and set what they do. The editor opens in this mode on the computer itself.
 - **Operate mode** is for using the dashboard: press buttons and drag faders without moving or changing anything. Other devices open in this mode. Tap the ☰ button in the corner to switch pages, go full-screen, or go to Edit mode. **Page tabs on this screen** puts the page tabs at the bottom, top, left or right, or turns them off. Each iPad remembers its own choice. (Which of these the ☰ menu offers is set in **Settings → Screens → ☰ menu on the screens**; see below.)
-- **Home button:** a 🏠 button under ☰ jumps back to the home page (it lights up while you're there). It shows on every screen unless you untick **Show the home button on every screen** in **Settings → Screens**. The **home page** is set there too, with **Make this the home page** in a page's Properties, or by right-clicking a page tab in Edit mode → **Make it the home page** (the first page until you pick one). If the ☰ menu offers **Home button switch and home page** (see Locking down the ☰ menu), each screen can also turn the button on or off and pick its own home page. In Edit mode, faint copies of the ☰ and home buttons (the home one with a dashed ring) sit in the canvas's top-right corner, so you can keep widgets clear of them; they can't be clicked and don't show in Operate mode.
-- **Status bar** (toolbar, next to **Guides**; also in **Settings → Canvas** and the canvas right-click menu): shows the iPad's status bar (time, date, Wi-Fi, battery) across the top of the canvas, so you can keep widgets clear of it. Its height, and where the ☰ / home previews sit, come from what the iPad measures about itself in Operate mode (as a Home Screen app the dashboard runs underneath the status bar), so they line up with the real screen. Until an iPad has been in Operate mode it assumes a typical iPad. With **Guides** on, the bottom of the status bar is a snap line too.
-- **Page background** (click an empty spot on the canvas → Properties → **Background**): **Solid**, **Gradient** (two colours, top → bottom, left → right, diagonal, or a glow from the middle), **Color Fade** (2–3 colours slowly fading into each other) or **Liquid Color** (pools of 2–3 colours drifting under flowing “liquid glass” ridges), with a speed for the moving ones (1–60 s per round; double-click the slider for the default). It sits behind every widget, shows on every screen, in the Screens previews and in page presets. **Use canvas color** goes back to the canvas colour (**Settings → Canvas**).
+- **Home button:** a 🏠 button under ☰ jumps back to the home page (it lights up while you're there). It shows on every screen unless you untick **Show the home button on every screen** in **Settings → Screens**. The **home page** is set there too, with **Make this the home page** in a page's own settings, or by right-clicking a page tab in Edit mode → **Make it the home page** (the first page until you pick one). If the ☰ menu offers **Home button switch and home page** (see Locking down the ☰ menu), each screen can also turn the button on or off and pick its own home page. In Edit mode, faint copies of the ☰ and home buttons (the home one with a dashed ring) sit in the canvas's top-right corner, so you can keep widgets clear of them; they can't be clicked and don't show in Operate mode.
+- **Status bar** (**View** in the toolbar; also in **Settings → Canvas** and the canvas right-click menu): shows the iPad's status bar (time, date, Wi-Fi, battery) across the top of the canvas, so you can keep widgets clear of it. Its height, and where the ☰ / home previews sit, come from what the iPad measures about itself in Operate mode (as a Home Screen app the dashboard runs underneath the status bar), so they line up with the real screen. Until an iPad has been in Operate mode it assumes a typical iPad. With **Guides** on, the bottom of the status bar is a snap line too.
+- **Page background** (click an empty spot on the canvas → **Background**): **Solid**, **Gradient** (two colours, top → bottom, left → right, diagonal, or a glow from the middle), **Color Fade** (2–3 colours slowly fading into each other) or **Liquid Color** (pools of 2–3 colours drifting under flowing “liquid glass” ridges), with a speed for the moving ones (1–60 s per round; double-click the slider for the default). It sits behind every widget, shows on every screen, in the Screens previews and in page presets. **Use canvas color** goes back to the canvas colour (**Settings → Canvas**).
 - Switch between them with **⌘E** or the ▶ Operate button.
 - To stop people editing from the iPads, set an **Edit PIN** in **Settings → PINs**. The computer itself never asks for the PIN.
 
@@ -196,21 +196,23 @@ To reuse a page you've built, click an empty spot on its canvas and choose **Sav
 
 - **Toolbar, left:** adding things (Companion buttons, widgets, **Camera ▾** and **Tools ▾**), then **Undo / Redo** and the editing aids **Snap**, **Guides** and **Status bar**.
 - **Toolbar, right (always in view):** **Automation**, **Screens** and **⚙ Settings**, then **▶ Operate**. On narrower screens Automation and Screens show just their icons (hover for their names).
-- **Properties panel** (on the right): the selected widget's settings, in four tabs (Appearance, Function, Feedback, Layout). With nothing selected it shows **the page you're on**:
-  - **This page:** name, **Make this the home page**, **Subpage of**, move left / right, add a subpage.
-  - **Background** and **Page transition**.
-  - **Save as preset…** and **Delete page**.
-  - **For the whole dashboard:** a card at the bottom with shortcuts into Settings (Styles, Canvas, Screens, All settings).
+- **On the left**, things to bring in or look up. Tap one again (or «) to close it and give the canvas the space; on an iPad it floats over the canvas and tucks away when you go back to it.
+  - **Add:** every widget, grouped by what it's for, with a search. Tap to add one, or drag it to where it should go.
+  - **Companion:** your Companion pages (see **Companion** below).
+  - **Layers:** every widget on the page. **Variables:** Companion's variables and their live values.
+- **On the right**, whatever is selected. Tapping a widget opens what it does (**Function**). With nothing selected it shows **the page you're on**: **Name and place** (name, home page, subpage of, move left / right, add a subpage), **Background**, **Page transition**, **Save as preset…**, **Delete page** and **Restyle this page…**
+- **Search everything** (toolbar, or **⌘K**): add a widget, go to a page, select a widget by name, open any setting, or run a command.
+- **The Companion light** in the toolbar is green when Companion is connected and says so when it isn't. Tap it for the connection settings.
 - **Settings** (⚙ in the toolbar, **⌘,**, or right-click the canvas → **Settings…**): everything for the whole dashboard in one window, by topic down the left, with a **Search settings** box at the top (try “pin”, “logo” or “snap”):
   - **Companion:** whether it's connected, its address and port, how often variables refresh, and letting Companion control the screens.
   - **Canvas:** the size (match an iPad or screen, and scale the widgets to fit), the canvas colour, the grid size, and the editing aids.
-  - **Styles:** **Style for new widgets** and **Menus & pop-ups style**.
+  - **Style:** how the whole dashboard looks (see **Widget style skins**).
   - **Screens:** the address to open on an iPad, the home page and home button, page tabs, what the ☰ menu offers on the screens, and a shortcut to the Screens panel.
   - **Inactivity screen:** dimming screens nobody is using.
   - **Lock screen:** how a locked screen looks (see Screen lock below).
   - **PINs:** set, change or turn off the lock PIN, and the edit PIN.
   - **NDI video:** whether the NDI runtime was found, and where.
-  - **Network & backup:** export and import the dashboard, and the dashboard's port.
+  - **Network and backup:** export and import the dashboard, and the dashboard's port.
   - **Updates:** the version you have, **Check for Updates**, and checking automatically once a day (see **Updating**). The daily-check switch saves straight away.
 - **Saving in Settings:**
   - Settings kept in the dashboard (Canvas, Styles, Screens, Inactivity screen, Lock screen, the lock PIN) save as you change them and reach every screen straight away.
@@ -233,27 +235,27 @@ To reuse a page you've built, click an empty spot on its canvas and choose **Sav
 | **PTZ Joystick** | Drag to pan and tilt a PTZ camera; it springs back to center (and the camera stops) when you let go. Settings: top speed, dead zone, fine-control curve, and invert. Choosing **Pan only** or **Tilt only** turns it into a horizontal or vertical slot. See **PTZ camera control** below. |
 | **Auto Tracking** (Camera ▾) | A PTZ camera follows a person on its own. Shows the camera's picture with everyone it sees outlined: tap a person to follow them, or press **Track** for whoever is nearest the middle. **Close / Waist / Full / Thirds** reframe the shot, **Stop** ends it, and a grid button cycles a rule of thirds / histogram overlay. The **Auto Tracking Buttons** version has the same buttons and status line with no picture. See **PTZ auto tracking** below. |
 | **Zoom / Focus Rocker** | A spring-back rocker: push toward T to zoom in or W to zoom out (or Near/Far for focus). The further you push, the faster it goes. |
-| **Channel Strip** (toolbar: Strip) | A console-style channel: a name strip with a colour, an **ON** button (green while the channel is on; can be switched to a **MUTE** button that lights while muted) and a **Solo** button, a fader (set up exactly like a Fader, defaulting to a dB console scale) and a level meter. Mute/Solo press a Companion button (or toggle a variable) and light up from a **Companion feedback** or a variable. Feedbacks (like a Yamaha DM7 “channel on” state that has no variable) are read from the live look of a Companion button that has the feedback: on when it's lit, when it's a particular colour (tap “Use its colour now” while it's on), when it isn't its “off” colour, or when its text contains a word. A live preview shows the button and whether it counts as on right now. A muted channel's fader dims. On the **Appearance** tab you can style the name box (channel colour as a top, bottom or side bar or a full fill; size; shape; outline; text; a background image) and the Mute/Solo buttons (text, size, shape, on/off colours, stacked or side by side, above or below the fader). Step buttons work too. |
+| **Channel Strip** | A console-style channel: a name strip with a colour, an **ON** button (green while the channel is on; can be switched to a **MUTE** button that lights while muted) and a **Solo** button, a fader (set up exactly like a Fader, defaulting to a dB console scale) and a level meter. Mute/Solo press a Companion button (or toggle a variable) and light up from a **Companion feedback** or a variable. Feedbacks (like a Yamaha DM7 “channel on” state that has no variable) are read from the live look of a Companion button that has the feedback: on when it's lit, when it's a particular colour (tap “Use its colour now” while it's on), when it isn't its “off” colour, or when its text contains a word. A live preview shows the button and whether it counts as on right now. A muted channel's fader dims. On the **Appearance** tab you can style the name box (channel colour as a top, bottom or side bar or a full fill; size; shape; outline; text; a background image) and the Mute/Solo buttons (text, size, shape, on/off colours, stacked or side by side, above or below the fader). Step buttons work too. |
 | **Status Board** (Tools ▾) | Green, amber or red lights for your gear: **ping** a device or check a port, test a **Companion variable** (e.g. `internal:instance_errors` = 0), show a **Companion connection's** own status (or tap **＋ All Companion connections** for one light per connection), follow a **Companion feedback** through a button's look, or check that Companion is reachable. The title shows "All good" or how many problems there are. Tiles or a list; tile **width**, **height**, number of **columns**, stretch-to-fill and spacing are adjustable (Function tab → Layout). |
 | **Checklist / Notes** (Tools ▾) | A shared pre-service checklist: tap to tick, and every screen sees the same ticks. ↺ unticks everything, or it can untick itself every day or every week (e.g. Sunday 6:00). In **Notes** mode it's a shared notepad anyone can type in during Operate mode. |
-| **Webpage** (toolbar) | Shows a web page inside the dashboard: a ProPresenter stage display, Planning Center Live, OBS/vMix web controls, a projector's page. Zoom, auto-reload, a reload button and an optional button that opens the page in its own tab. Some websites don't allow being shown inside another page, and sites behind a “verify you're human” check can keep asking inside a page on an iPad (Safari hides their cookies from embedded pages): use the open button for those. |
+| **Webpage** | Shows a web page inside the dashboard: a ProPresenter stage display, Planning Center Live, OBS/vMix web controls, a projector's page. Zoom, auto-reload, a reload button and an optional button that opens the page in its own tab. Some websites don't allow being shown inside another page, and sites behind a “verify you're human” check can keep asking inside a page on an iPad (Safari hides their cookies from embedded pages): use the open button for those. |
 | **NDI Video** | A live NDI video monitor: pick a source, choose a quality (Low / Medium / High), fit or fill, and an optional name overlay. It can also have tap actions (e.g. cut this camera to program) and a tally border driven by a Companion button's feedback. See **NDI video** below. |
 
-**The Properties panel** has four tabs (sections fold open and closed, **Expand all / Collapse all** at the top of each tab; tap ⓘ for more about a setting):
-- **Appearance:** Text, Icon (buttons), Name box and Mute & solo buttons (channel strips), **Widget Style** (shape, fill, colours, border, shadow, opacity) and Background image.
-- **Function:** actions, fader/dial behaviour, camera control. For faders and dials it starts with a plain-English summary, then five sections: What it controls, Range & display, Stay in sync, Step buttons, Touch & feel (on a channel strip they're titled “Fader: …”).
-- **Feedback:** the Companion look and variable rules.
-- **Layout:** position, size, layer name, stacking, lock and hide.
+**The panel on the right** has up to three tabs for a widget (sections fold open and closed; tap ⓘ for more about a setting). Tap its name at the top to rename it.
+- **Function** (opens first): the label, actions, fader/dial behaviour, camera control. For faders and dials it starts with a plain-English summary, then five sections: What it controls, Range & display, Stay in sync, Step buttons, Touch & feel (on a channel strip they're titled “Fader: …”).
+- **Appearance:** Text, Icon (buttons), Name box and Mute & solo buttons (channel strips), **Colours and shape** (shape, fill, border, shadow, opacity), Background image, and **A different style for this one**.
+- **Feedback:** following a Companion button's look, and variable rules.
+- **Along the bottom, always in view:** position, size, stacking, lock and hide.
 
 Text, icon and background image each have **move left/right, move up/down, scale/size, rotation and opacity** sliders; double-click a slider to reset it.
 
-**Every slider can also be typed into:** the box beside each slider in the Properties panel shows its exact value, with its unit (px, %, °, s, ms). Click it, type a number and press Enter (or click away); Esc cancels. A typed value is used exactly (it isn't rounded to the slider's steps) but is kept within the slider's range. Sliders that say *Auto* when empty (like heights) go back to Auto if you clear the box. Dragging the slider or double-clicking to reset updates the box too.
+**Every slider can also be typed into:** the box beside each slider in the panel on the right shows its exact value, with its unit (px, %, °, s, ms). Click it, type a number and press Enter (or click away); Esc cancels. A typed value is used exactly (it isn't rounded to the slider's steps) but is kept within the slider's range. Sliders that say *Auto* when empty (like heights) go back to Auto if you clear the box. Dragging the slider or double-clicking to reset updates the box too.
 
 Text also has italic, ALL CAPS, letter spacing, line height, outline, drop shadow and a background colour. The icon can sit above, below, left of, right of, or behind the label.
 
 Shapes: square, rounded (adjustable radius), pill, circle, hexagon, octagon, diamond and chevron. Each widget also has colors, a gradient, a border, a shadow, fonts, text alignment, a background image or logo, and opacity.
 
-**Background fill** (Widget Style) is one choice at a time:
+**Background fill** (Appearance → Colours and shape) is one choice at a time:
 - **Solid** — one colour.
 - **Gradient** — a top colour fading to a bottom colour.
 - **Color Fade** — the background slowly cross-fades between 2 or 3 colours (＋ 3rd colour adds the third), over and over. **Fade speed** sets how long one full round takes (1–60 s; double-click to reset to 6 s). It runs on the graphics chip, stays smooth on iPads, and every widget's fade keeps its rhythm through live updates. A Companion colour or a rule that sets the background takes over while it applies; choosing a skin switches Color Fade and Liquid Color off.
@@ -264,11 +266,13 @@ Shapes: square, rounded (adjustable radius), pill, circle, hexagon, octagon, dia
 
 ## Widget style skins
 
-Every widget's **Appearance** tab starts with **Widget Style Skin**: one tap restyles it to a matching look. **Widget Style** (colours, shape, border and so on) sits right below it for fine-tuning.
+Choose how your dashboard looks once, in **Settings → Style**. One tap sets the style for every widget you add and for Operate mode's menus, pop-ups and lock screen. If widgets already on your pages have another style, **Restyle** there brings them all in line (one undo step).
+
+To make something look different on purpose: a widget's **Appearance** tab ends with **A different style for this one**, and **Restyle this page…** (click an empty spot on the canvas, or right-click it) does a whole page. The styles:
 
 - **Liquid Glass** — modelled on Apple's Liquid Glass. The glass has no colour of its own: it blurs, brightens and enriches whatever is behind it (the page background, a picture, other widgets), so the page shows through and tints it. A hairline of light wraps its rim, brightest at the top-left and bottom-right corners (in the widget's border colour, so a coloured border gives a coloured rim); its edge bends light inward with a faint cool/warm split; it floats on a soft shadow. Touching a button makes the glass flex (it grows a little and springs back) and light up from your fingertip. Fader knobs are white capsules that turn into a clear glass lens while you drag them, and switch knobs do the same while pressed; knobs are glass beads.
-  - **Glass: Regular / Clear** (Properties → Widget Style Skin, shown when Liquid Glass is chosen): **Regular** (the default) is frosted, so text stays easy to read over anything. **Clear** is barely frosted, for widgets over a picture, video or a lively background; keep its text bold and bright. Big panels get thicker glass, as Apple does for large surfaces.
-  - It starts with **no background fill**; choose Solid or Gradient in Widget Style to tint the glass, the way Apple tints a prominent button (keep the colour see-through). Text widgets stay plain text, not glass.
+  - **Glass: Regular / Clear** (shown when Liquid Glass is chosen): **Regular** (the default) is frosted, so text stays easy to read over anything. **Clear** is barely frosted, for widgets over a picture, video or a lively background; keep its text bold and bright. Big panels get thicker glass, as Apple does for large surfaces.
+  - It starts with **no background fill**; choose Solid or Gradient in Colours and shape to tint the glass, the way Apple tints a prominent button (keep the colour see-through). Text widgets stay plain text, not glass.
   - It follows the iPad's accessibility settings: **Increase Contrast** gives the glass a dark backing and a crisp white edge, and **Reduce Motion** turns off the flex and the wobble. (**Reduce Transparency** makes it nearly solid on browsers that report that setting; Safari currently doesn't.)
   - Like Apple's, it's meant for controls on top of a background: it looks best over a colourful or moving page background, and works best when glass widgets don't sit on top of each other.
 - **Simple** — the standard clean, dark look.
@@ -276,15 +280,15 @@ Every widget's **Appearance** tab starts with **Widget Style Skin**: one tap res
 - **Neon** — dark glass with glowing cyan and magenta outlines, glowing faders and LED meters.
 - **Studio Light** — bright and flat: white keys on soft grey.
 
-A preset sets the widget's colours, shape, border and typeface (its text, icon and picture stay), plus the extra details colours can't (fader caps, knob scales, LED segments, glows). Everything can still be fine-tuned in **Widget Style** below it. Choosing **Simple** puts a widget back to the standard look exactly.
+A preset sets the widget's colours, shape, border and typeface (its text, icon and picture stay), plus the extra details colours can't (fader caps, knob scales, LED segments, glows). Everything can still be fine-tuned in **Colours and shape** above it. Choosing **Simple** puts a widget back to the standard look exactly.
 
-**Many at once:** drag a box around widgets on an empty part of the canvas (or press ⌘A for all of them), and the Properties panel shows **Widget Style Skin (all selected)**. **Use a skin on the whole page…** restyles every widget on the page. Undo (⌘Z) puts everything back in one step.
+**Many at once:** drag a box around widgets on an empty part of the canvas (or press ⌘A for all of them), and the panel on the right lines them up, colours them, or gives them **A different style for these**.
 
-**New dashboards start in Liquid Glass**, for new widgets and for Operate mode's menus and pop-ups. Dashboards made before 1.5.0 keep Simple. Both can be changed in **Settings → Styles**.
+**New dashboards start in Liquid Glass**, for new widgets and for Operate mode's menus and pop-ups. Dashboards made before 1.5.0 keep Simple. Change it in **Settings → Style**.
 
-**Style for new widgets:** choose which skin every widget you add starts in. Open **Settings → Styles** (the heading shows the current choice), and pick a skin under **Style for new widgets**; for Liquid Glass, also pick Regular or Clear. Or, on any widget's **Widget Style Skin**, tap **☆ Use … for new widgets** to make that widget's skin the one (a ★ note shows when it already is). It's one setting for the whole dashboard, saved with it (and in exports), and it applies to everything you add: from the toolbar, the canvas menu, camera controls and Companion buttons. Widgets already on your pages keep their look, and duplicated or pasted widgets keep the look they were copied with. A new page made from a layout or preset starts in this style too, unless you pick another in the **＋ Page** dialog (Widget style). Round widgets such as the joystick stay round.
+**Widgets and menus in different styles:** in **Settings → Style**, open **Set widgets and menus separately**. **New widgets** is what everything you add starts in, on any page; duplicated and pasted widgets keep the look they were copied with. It's one choice for the whole dashboard, saved with it (and in exports).
 
-**Menus & pop-ups style:** Operate mode's own controls can wear a skin too: the ☰ and home buttons, the ☰ menu, the page tabs, the “Are you sure?” and option pop-ups, the lock screen and its number pad, the lock PIN pop-up, messages from Companion or Automation, notices and the “not connected” banner. Open **Settings → Styles** (the heading shows the current choice) and pick one under **Menus & pop-ups style**; for Liquid Glass, also pick Regular or Clear. **Simple** is the standard look.
+**Menus & pop-ups style:** Operate mode's own controls can wear a skin too: the ☰ and home buttons, the ☰ menu, the page tabs, the “Are you sure?” and option pop-ups, the lock screen and its number pad, the lock PIN pop-up, messages from Companion or Automation, notices and the “not connected” banner. It follows your dashboard's style; to choose another, open **Settings → Style → Set widgets and menus separately** and pick one under **Menus and pop-ups**; for Liquid Glass, also pick Regular or Clear. **Simple** is the standard look.
 
 - **Liquid Glass**: frosted glass that the page shows through, capsule buttons that flex when touched, and a lock screen like an iPad's. **Clear** glass is barely frosted, with a darker dimming layer behind pop-ups so their text stays readable. It follows the iPad's Increase Contrast and Reduce Motion settings, and turns solid where the browser reports Reduce Transparency.
 - **Analog**: screwed-on brushed-metal panels, cream keycaps with capital-letter legends, amber lamps for what's selected, an amber clock and LED dots on the lock screen.
@@ -308,14 +312,14 @@ New faders and dials get their own custom variable automatically (`Dashboard_Fad
 
 **Choosing a Companion button** (in any action, strip button, switch side and so on): under the page / row / column boxes you see a **live picture of that exact Companion button** — its real look, feedbacks included, with a green *Live* dot — so you can see at a glance what will be pressed. Hover it for the button's text. If Companion can't send a picture, it shows a tile in the button's own colour and text.
 
-## Companion appearance & feedbacks
+## Following a Companion button's look
 
-Every button, fader and dial has a **Companion appearance & feedbacks** section:
+Every button, fader and dial has a **Follow a Companion button** section (on its Feedback tab):
 
 - **Show Companion's button image** (buttons): the dashboard button shows exactly what Companion draws for that button, live, including all its feedbacks (tally, on/off, status colors, PNG icons…). You can still choose your own shape, and optionally draw your own label on top.
 - **Use Companion's colors / text**: keeps your own design but takes the Companion button's current **background color** (applied to your background, border, or fader/dial fill), its **text color**, and optionally its **text**. "Keep my colors while the Companion button is black" means your design shows until a feedback turns the button a color.
 - By default it follows the Companion button from the first action; untick that to follow any other button.
-- **Browse Companion…** and the toolbar's **Companion** panel show real picture previews of your Companion buttons. New buttons added from the panel mirror the Companion look automatically (untick the box at the bottom to turn that off).
+- **Browse Companion…** and the **Companion** panel on the left show real picture previews of your Companion buttons. New buttons added from the panel mirror the Companion look automatically (untick the box at the bottom to turn that off).
 
 This uses Companion's **Satellite API** (port 16622) "button subscriptions". Turn on **Satellite subscriptions** in Companion's settings (Settings → Satellite) if they aren't already allowed; without them, buttons still work but can't show Companion's live picture.
 
@@ -324,20 +328,20 @@ Editing shortcuts:
 - Drag on empty canvas to select several widgets.
 - ⌘D duplicates, ⌘C/⌘V copy and paste (also between pages), ⌘Z / ⇧⌘Z undo and redo.
 - Arrow keys nudge (⇧ moves by a whole grid step). Hold ⌥ while dragging to ignore the grid.
-- **Guides** (next to **Snap** in the toolbar): while you move or resize a widget, its edges and centre snap to the canvas's edges, middle, thirds and quarters, and line up with the edges and centres of the other widgets on the page. Coloured lines show what it snapped to: blue for the edges and middle, purple for thirds and quarters, pink for another widget. Guides win over the grid when they're close; hold ⌥ to move freely.
+- **Guides** (**View → Snap to guides** in the toolbar): while you move or resize a widget, its edges and centre snap to the canvas's edges, middle, thirds and quarters, and line up with the edges and centres of the other widgets on the page. Coloured lines show what it snapped to: blue for the edges and middle, purple for thirds and quarters, pink for another widget. Guides win over the grid when they're close; hold ⌥ to move freely.
 - ⌘] / ⌘[ bring a widget forward or back one step; add ⇧ to send it all the way to the front or back.
-- **Layers tab:** lists every widget on the page, front-most at the top. Drag ⋮⋮ to restack, double-click a name to rename it, 👁 hides a widget in Operate mode, and 🔒 locks it so canvas clicks go straight through (handy for background panels). A locked widget can still be selected from the list and edited in Properties.
+- **Layers** (on the left): lists every widget on the page, front-most at the top. Drag ⋮⋮ to restack, double-click a name to rename it, 👁 hides a widget in Operate mode, and 🔒 locks it so canvas clicks go straight through (handy for background panels). A locked widget can still be selected from the list and edited.
 
 - **Reorder pages:** drag a page tab left or right along the bottom bar in Edit mode. On an iPad, hold the tab for a moment first, then drag. ⌘Z undoes it.
 - **Subpages:** group pages under a parent page, e.g. an “Audio” tab holding Band, Vocals and Playback.
-  - Make one with **＋ Page → Put it… as a subpage of**, the **＋ Subpage** button on the sub-tab row, right-click a tab → **Add a subpage… / Make it a subpage of**, or **Subpage of** in the page's Properties.
+  - Make one with **＋ Page → Put it… as a subpage of**, the **＋ Subpage** button on the sub-tab row, right-click a tab → **Add a subpage… / Make it a subpage of**, or **Subpage of** in the page's settings.
   - A parent tab shows how many subpages it has. Opening it shows a second row of sub-tabs (⌂ is the parent page itself); in Operate mode tapping the parent returns to whichever subpage you were last on.
   - With page tabs on the left or right, subpages appear indented under their parent. In the ☰ menu they're tucked under their parent: tap the small number on its card and they slide down in a tray below that row. The group you're in opens automatically, and its card shows which subpage you're on.
   - Drag sub-tabs to reorder them; dragging a parent tab moves its subpages with it. **Move out of …** makes a subpage a normal page again. Deleting a parent keeps its subpages as normal pages.
   - One level deep: a page that has subpages can't itself be a subpage.
 
 Right-click menus (on a computer, in Edit mode; Control-click works too):
-- **A widget, or a row in the Layers tab:**
+- **A widget, or a row in Layers:**
   - Edit properties, Edit actions, Rename layer
   - Cut / Copy / Paste / Duplicate
   - **Copy style** / **Paste style**: copy one widget's look onto others of the same type
@@ -360,15 +364,15 @@ Right-click menus (on a computer, in Edit mode; Control-click works too):
 
 The **Variables** tab lists **every** variable Companion has (often thousands), grouped by connection with descriptions. Tap a connection to see live values, or search by name or description (all words must match, e.g. “program input”). Tap ☆ to keep a variable under **My variables**; those show first in every `$( )` picker, and the pickers can also search the full list. (The full list is read from the same live connection Companion's own web page uses; if a future Companion changes that, you can still add variables by name.)
 
-- **Variables tab**: add any variable as `connection:variable`. For example, `$(atem:pgm1_input)` in Companion becomes `atem:pgm1_input`, and custom variables are `custom:name`. Each one shows its live value and appears in every `$( )` picker.
+- **Variables** (on the left): add any variable as `connection:variable`. For example, `$(atem:pgm1_input)` in Companion becomes `atem:pgm1_input`, and custom variables are `custom:name`. Each one shows its live value and appears in every `$( )` picker.
 - **Labels** can contain live values: `CAM $(atem:pgm1_input)`.
 - **Variable rules** (on every widget): *when variable X is = / ≠ / > / < / contains / is on / is off …* you can change the background, text color, border, fill color, label or icon, or make the widget blink, hide, disable, or **send to a different Companion button**. Each rule shows **ACTIVE** live while you edit it.
-- **Companion** (first button in the toolbar, in Edit mode): opens a panel showing your Companion pages exactly as Companion lays them out (grid size comes from Companion).
+- **Companion** (on the left, in Edit mode): opens a panel showing your Companion pages exactly as Companion lays them out (grid size comes from Companion).
   - **Search pages by name**: type “ptz” or “projectors”, or a page number. ◀ ▶ jump to the previous/next page that has buttons.
   - **Tap** a button to add it, or **drag** it onto the canvas to drop it exactly where you want. The panel stays open while you add several; click anywhere outside it (or press Esc) to close it.
   - With one dashboard button selected, you can choose to point that button at the Companion button instead.
   - **Add whole page** lays out every button on that Companion page (skipping the page up/down/number buttons).
-  - The **Browse Companion…** picker in Properties has the same page search. **Mirror the Companion button's live text** makes a dashboard button show whatever text that Companion button shows.
+  - The **Browse Companion…** picker under Function has the same page search. **Mirror the Companion button's live text** makes a dashboard button show whatever text that Companion button shows.
 
 > If the full list can't be read (for example after a Companion update changes how its web page gets it), add the variables you need by name instead. You can find the names in Companion under **Variables**.
 
@@ -392,7 +396,7 @@ NDI® is a registered trademark of Vizrt NDI AB.
 
 ## PTZ camera control
 
-Add camera controls from the **Camera ▾** button in the toolbar, or right-click the canvas and choose **Add widget here → Camera controls**:
+Add camera controls from **Add → Camera (PTZ)** on the left, or right-click the canvas and choose **Add widget here → Camera controls**:
 - **Pan / tilt joystick**
 - **Pan-only slider** and **Tilt-only slider**: the joystick already set to one axis
 - **Zoom rocker**
@@ -400,7 +404,7 @@ Add camera controls from the **Camera ▾** button in the toolbar, or right-clic
 
 The joystick and rocker can control a camera three ways:
 
-1. **NDI camera directly (recommended for NDI PTZ cameras):** pick the camera from the list. Pan, tilt, zoom and focus speed go straight to the camera over NDI, with smooth variable speed and no Companion setup. The Properties panel shows "✓ Camera accepts PTZ control over NDI" when it's ready.
+1. **NDI camera directly (recommended for NDI PTZ cameras):** pick the camera from the list. Pan, tilt, zoom and focus speed go straight to the camera over NDI, with smooth variable speed and no Companion setup. The panel on the right shows "✓ Camera accepts PTZ control over NDI" when it's ready.
 2. **Companion custom variables:** the joystick writes speed values (e.g. `custom:ptz_pan` / `custom:ptz_tilt`, ±24 at full deflection, 0 when released) for your Companion PTZ actions to use.
 3. **Hold Companion buttons:** pick a Companion button for each direction (diagonals optional). Each one is held down while the joystick points that way, like holding it on a Stream Deck.
 
@@ -422,7 +426,7 @@ A camera can follow one person around the stage by itself. Add it from **Camera 
 
 Both can control the same camera at once (for example the picture on one iPad and the buttons on another).
 
-**Setting it up** (Properties → Function → Auto tracking):
+**Setting it up** (Function → Auto tracking):
 1. **Camera control:** **Canon (HTTP)** for Canon PTZs such as the CR-N series (no login needed), or **VISCA over IP** (UDP 52381: Sony, BirdDog, Panasonic, newer PTZOptics) or **VISCA over TCP** (5678: PTZOptics and most budget cameras).
 2. **Camera address** (and port, if it isn't the usual one).
 3. **Picture to track from:** **Automatic** (the default) uses the camera's NDI picture, found by its IP address, so there's nothing to pick; it's usually quicker than a Canon's own preview, which is the fallback when there's no NDI. You can also pick an NDI source by hand. VISCA cameras need their NDI picture.
@@ -442,7 +446,7 @@ Both can control the same camera at once (for example the picture on one iPad an
 
 ## Page transitions
 
-Each page can have its own transition, played when a screen in Operate mode switches **to** that page (tabs, subpages, the ☰ menu, “Go to page” buttons and Automation). Set it in the page's Properties (click an empty spot on the canvas) under **Page transition**:
+Each page can have its own transition, played when a screen in Operate mode switches **to** that page (tabs, subpages, the ☰ menu, “Go to page” buttons and Automation). Set it in the page's settings (click an empty spot on the canvas) under **Page transition**:
 
 - **Style:** None, Fade (the default), Slide (the new page glides over while the old one eases back and dims), Push (both move together), Zoom, Blur or Flip (a 3D card turn).
 - **Speed:** 0.15–1.2 s. **Direction** (Slide, Push, Flip): Auto follows the page order — forward pages come in from the right, earlier pages from the left — or pick left / right / up / down. **Feel:** Smooth, Snappy, Gentle or Springy.
@@ -559,10 +563,10 @@ Screens are named in Booth Dashboard's **Screens** panel. If an edit PIN is set 
 
 ## Settings and files
 
-- Everything for the whole dashboard is in **Settings** (see **Where things are**): the Companion address (blank = auto-detect on this computer), the Companion port (8000) and how often variables refresh (**Companion**); the dashboard port, 8080 (**Network & backup**); the Edit PIN and lock PIN (**PINs**); how a locked screen looks (**Lock screen**); the version and **Check for Updates** (**Updates**); and more.
+- Everything for the whole dashboard is in **Settings** (see **Where things are**): the Companion address (blank = auto-detect on this computer), the Companion port (8000) and how often variables refresh (**Companion**); the dashboard port, 8080 (**Network and backup**); the Edit PIN and lock PIN (**PINs**); how a locked screen looks (**Lock screen**); the version and **Check for Updates** (**Updates**); and more.
 - In Companion, **Settings → Protocols → HTTP API** must be enabled.
 - **The data folder** is `~/Library/Application Support/Booth Dashboard` for the downloaded app, or the `data` folder inside the project for the source version (the paths below are inside it; **Show Data Folder** in the menu bar menu opens it).
-- Your dashboard is saved automatically to `data/dashboard.json`. Rolling backups go in `data/backups/`. Live checklist and notes state is kept in `data/shared.json`, so it survives a restart. You can also **Export / Import** the dashboard from **Settings → Network & backup** (importing asks before it replaces anything).
+- Your dashboard is saved automatically to `data/dashboard.json`. Rolling backups go in `data/backups/`. Live checklist and notes state is kept in `data/shared.json`, so it survives a restart. You can also **Export / Import** the dashboard from **Settings → Network and backup** (importing asks before it replaces anything).
 - **Your local data stays on this computer.** Everything Booth Dashboard saves goes in the `data` folder: your dashboard and its backups, the screen names, the log, and the settings, including the **lock PIN** and **edit PIN**. The folder is listed in `.gitignore`, so it's never committed or published. Booth Dashboard creates it with blank settings the first time it runs; `settings.example.json` shows what `data/settings.json` holds. Set the PINs in **Settings → PINs**; they're only ever stored in `data/settings.json`.
 - **Building from source** (see **Installing from a fresh copy**): the built programs aren't kept in git either. Run `mac/build.sh` to build the menu bar app inside `Booth Dashboard.app` (and `bin/person-detect` for auto tracking), `ndi/build.sh` to build `bin/ndi-bridge` (NDI video), and in `companion-module`, `npm install` then `npm run package` to build the Companion module.
 

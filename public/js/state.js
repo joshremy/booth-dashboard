@@ -137,12 +137,47 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-export function toast(msg, kind = '') {
+// Messages stack like Sonner's: the newest in front, older ones tucked behind; pointing at the stack
+// (Edit mode) fans it out and holds it. In Operate mode they never catch a tap.
+const TOAST_ICONS = { error: 'error', ok: 'check_circle' };
+function restack() {
+  const list = [...document.querySelectorAll('#toasts .toast:not(.leaving)')].reverse();
+  let off = 0;
+  list.forEach((el, i) => { el.style.setProperty('--i', i); el.style.setProperty('--off', off + 'px'); el.classList.toggle('buried', i > 2); off += el.offsetHeight + 8; });
+}
+/** Show a message. kind: '' | 'ok' | 'error'. action: { label, onClick } adds a button (e.g. Undo). */
+export function toast(msg, kind = '', { action = null } = {}) {
+  const root = document.getElementById('toasts');
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
-  el.textContent = msg;
-  document.getElementById('toasts').appendChild(el);
-  setTimeout(() => el.remove(), kind === 'error' ? 4500 : 2200);
+  if (TOAST_ICONS[kind]) {
+    const ic = document.createElement('span');
+    ic.className = 'material-icons';
+    ic.textContent = TOAST_ICONS[kind];
+    el.append(ic);
+  }
+  const text = document.createElement('span');
+  text.textContent = msg;
+  el.append(text);
+  let left = kind === 'error' ? 4500 : action ? 5000 : 2200;
+  const close = () => {
+    if (el.classList.contains('leaving')) return;
+    clearInterval(timer);
+    el.classList.add('leaving');
+    restack();
+    setTimeout(() => el.remove(), 200);
+  };
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = action.label;
+    b.addEventListener('click', () => { close(); action.onClick(); });
+    el.append(b);
+  }
+  root.append(el);
+  restack();
+  const timer = setInterval(() => { if (root.matches(':hover') && S.mode === 'edit') return; left -= 100; if (left <= 0) close(); }, 100);
+  return close;
 }
 
 // ------------------------------------------------------------- this device (for the Screens panel)

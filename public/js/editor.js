@@ -1,5 +1,5 @@
 // Edit-mode canvas interactions: select, move, resize, marquee, keyboard, clipboard, alignment.
-import { S, bus, mutate, currentPage, findWidget, uid, clone, undo, redo, ls } from './state.js';
+import { S, bus, mutate, currentPage, findWidget, uid, clone, undo, redo, ls, toast } from './state.js';
 import { DEFAULTS, CAMERA_TOOLS, TOOL_ITEMS } from './widgets.js';
 import { dressNewWidget } from './skins.js';
 
@@ -338,6 +338,7 @@ export function deleteSelected() {
   const ids = new Set(S.selection);
   mutate(() => { const p = currentPage(); p.widgets = p.widgets.filter((w) => !ids.has(w.id)); });
   selectOnly(null);
+  toast(ids.size === 1 ? 'Widget deleted' : `${ids.size} widgets deleted`, '', { action: { label: 'Undo', onClick: undo } });
 }
 
 export function copySelected() {

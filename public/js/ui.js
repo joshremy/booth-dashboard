@@ -21,16 +21,40 @@ export function h(tag, attrs = {}, ...children) {
 /** A pop-up window. root: where it goes (the pop-up layer, #modal-root, unless given). */
 export function modal({ title, body, buttons = [], wide = false, cls = '', onClose, root = document.getElementById('modal-root') }) {
   const back = h('div', { class: 'modal-back' });
-  const close = (v) => { back.remove(); onClose && onClose(v); };
+  const before = document.activeElement;
+  let closed = false;
+  const close = (v) => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', key);
+    back.remove();
+    if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true });
+    onClose && onClose(v);
+  };
+  // Esc closes the front pop-up; Tab stays inside it
+  const key = (e) => {
+    const all = document.querySelectorAll('.modal-back');
+    if (all[all.length - 1] !== back || e.defaultPrevented) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(undefined); }
+    if (e.key === 'Tab') {
+      const f = [...box.querySelectorAll('button, input, select, textarea, a[href], [tabindex="0"]')].filter((x) => !x.disabled && x.offsetParent);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1], a = document.activeElement;
+      if (e.shiftKey && (a === first || a === box)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+    }
+  };
   const foot = h('div', { class: 'modal-foot' });
   for (const b of buttons) foot.append(h('button', { class: b.cls || '', onclick: () => { const r = b.onClick ? b.onClick() : undefined; if (r !== false) close(b.value); } }, b.label));
-  const box = h('div', { class: `modal ${wide ? 'wide' : ''} ${cls}` },
-    title ? h('div', { class: 'modal-head' }, h('span', {}, title), h('button', { onclick: () => close(undefined) }, '✕')) : null,
+  const box = h('div', { class: `modal ${wide ? 'wide' : ''} ${cls}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title || 'Pop-up', tabindex: -1 },
+    title ? h('div', { class: 'modal-head' }, h('span', {}, title), h('button', { class: 'modal-x', title: 'Close (Esc)', 'aria-label': 'Close', onclick: () => close(undefined) }, h('span', { class: 'material-icons' }, 'close'))) : null,
     h('div', { class: 'modal-body' }, body),
     buttons.length ? foot : null);
   back.append(box);
   back.addEventListener('pointerdown', (e) => { if (e.target === back) close(undefined); });
   root.append(back);
+  document.addEventListener('keydown', key);
+  box.focus({ preventScroll: true });
   return { close, el: box };
 }
 
@@ -103,7 +127,8 @@ export function promptDialog(title, value = '', { type = 'text', placeholder = '
       onClose: () => resolve(result),
     });
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { result = input.value; m.close(); } });
-    setTimeout(() => input.focus(), 30);
+    input.focus();
+    input.select();
   });
 }
 
@@ -365,7 +390,9 @@ export function contextMenu(x, y, items) {
     if (e.key === 'ArrowLeft' && menus.length > 1) { e.preventDefault(); const owner = menus[menus.length - 1]._owner; menus.pop().remove(); owner?.focus(); }
   };
   const gone = () => closeContextMenu();
+  let closed = false;
   setTimeout(() => {
+    if (closed) return; // closed again already: leaving these behind would shut the next menu
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('contextmenu', outside, true);
   });
@@ -374,6 +401,7 @@ export function contextMenu(x, y, items) {
   window.addEventListener('resize', gone);
   openMenu = {
     cleanup() {
+      closed = true;
       for (const m of menus) m.remove();
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('contextmenu', outside, true);

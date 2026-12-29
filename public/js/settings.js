@@ -1,16 +1,16 @@
 // Settings: everything that applies to the whole dashboard, in one window with its topics down the left
 // (Edit mode → Settings, or ⌘,). What's kept in the dashboard (canvas, styles, screens, inactivity
-// screen) is saved as you change it, like the Properties panel. What's kept on the dashboard computer
+// screen) is saved as you change it, like the panel on the right. What's kept on the dashboard computer
 // (Companion connection, edit PIN, NDI, port) can only be changed there, and waits for "Save changes".
-// The Properties panel is for the selected widget, or (with nothing selected) the page you're on.
-import { S, bus, api, mutate, toast, ls, setPage, pagesInOrder, pageLabel, topPages, currentPage, OP_MENU, opMenu } from './state.js';
+// That panel is for the selected widget, or (with nothing selected) the page you're on.
+import { S, bus, api, mutate, undo, toast, ls, setPage, pagesInOrder, pageLabel, topPages, currentPage, OP_MENU, opMenu } from './state.js';
 import { h, modal, confirmDialog, fileToDataURL } from './ui.js';
-import { newWidgetStylePicker, menuStylePicker } from './inspector.js';
+import { newWidgetStylePicker, menuStylePicker, skinPreview } from './inspector.js';
 import { inactivityPanel, idleCfg, timeLabel } from './idle.js';
 import { lockPinDialog, lockCfg, LOCK_DEFAULTS, lockView, previewLockScreen } from './lock.js';
 import { openScreens, pagePreview } from './screens.js';
 import { updatesPanel } from './updates.js';
-import { SKINS, newWidgetSkin, newWidgetGlass, menuSkin, menuGlass, menuSkinClasses } from './skins.js';
+import { SKINS, newWidgetSkin, newWidgetGlass, menuSkin, menuGlass, menuSkinClasses, setDashboardStyle, countOtherStyles, restyleEverything } from './skins.js';
 
 const CANVAS_PRESETS = [
   ['iPad mini (landscape)', 1133, 744],
@@ -24,17 +24,21 @@ const CANVAS_PRESETS = [
 
 // [key, title, icon, what's in it, extra words people might search for]
 const TOPICS = [
-  ['companion', 'Companion', 'hub', 'Connection and remote control', 'address host ip port http api refresh poll rate variables module remote control connected download import version tgz'],
+  ['styles', 'Style', 'palette', 'How everything looks', 'style skin theme look new widgets menus pop-ups popups analog neon studio light liquid glass simple colour color restyle all'],
   ['canvas', 'Canvas', 'aspect_ratio', 'Size, background and grid', 'size width height ipad resolution background colour color grid snap guides status bar scale'],
-  ['styles', 'Styles', 'palette', 'Widget and menu styles', 'style skin theme look new widgets menus pop-ups popups analog neon studio light liquid glass simple lock screen'],
-  ['screens', 'Screens', 'tablet_mac', 'Home page, page tabs, ☰ menu', 'ipad open address url link home page button tabs add to home screen devices connected menu lock down operators wall mounted edit dashboard hide options'],
+  ['companion', 'Companion', 'hub', 'Connection and module', 'address host ip port http api refresh poll rate variables module remote control connected download import version tgz'],
+  ['ndi', 'NDI video', 'videocam', 'The NDI runtime', 'ndi video runtime library sdk camera'],
+  ['screens', 'Screens', 'tablet_mac', 'Home page, tabs, ☰ menu', 'ipad open address url link home page button tabs add to home screen devices connected menu lock down operators wall mounted edit dashboard hide options'],
   ['idle', 'Inactivity screen', 'bedtime', 'Dim screens nobody is using', 'inactivity idle dim sleep screensaver clock logo wake timeout animation drift'],
   ['lock', 'Lock screen', 'lock', 'How a locked screen looks', 'lock screen locked look clock date logo title message words background picture photo wallpaper keypad padlock letters'],
   ['pins', 'PINs', 'password', 'Lock PIN and edit PIN', 'pin password code lock edit security unlock turn off'],
-  ['ndi', 'NDI video', 'videocam', 'The NDI runtime', 'ndi video runtime library sdk camera'],
-  ['backup', 'Network & backup', 'save', 'Port, export and import', 'network port backup export import restore file save'],
-  ['updates', 'Updates', 'system_update_alt', 'Version and Check for Updates', 'update updates version check new release download install upgrade github automatic daily about'],
+  ['backup', 'Network and backup', 'save', 'Port, export and import', 'network port backup export import restore file save'],
+  ['updates', 'Updates', 'system_update_alt', 'Version and new releases', 'update updates version check new release download install upgrade github automatic daily about'],
 ];
+const TOPIC_GROUPS = { styles: 'Your dashboard', companion: 'Connections', screens: 'On the screens', backup: 'This app' }; // a heading before these
+
+/** Every settings topic, for the command palette (⌘K). */
+export const settingsIndex = () => TOPICS.map(([topic, label, icon, hint, words]) => ({ topic, label, icon, hint, words }));
 
 /** Compare two versions like 1.3.0 and 1.10.2: negative if a is older. */
 function cmpVersion(a, b) {
@@ -71,8 +75,8 @@ function toJpeg(file, max = 1600) {
 export function openSettings(topic = null, opts = {}) {
   if (win) { win.show(topic, opts); return; }
   const local = !!S.settings.isLocal;
-  let cur = TOPICS.some(([k]) => k === topic) ? topic : ls.get('settingsTopic', 'companion');
-  if (!TOPICS.some(([k]) => k === cur)) cur = 'companion';
+  let cur = TOPICS.some(([k]) => k === topic) ? topic : ls.get('settingsTopic', 'styles');
+  if (!TOPICS.some(([k]) => k === cur)) cur = 'styles';
   let curOpts = opts;
   let cleanup = [];
 
@@ -213,9 +217,9 @@ export function openSettings(topic = null, opts = {}) {
       bg.addEventListener('input', () => canvasMut((cv) => (cv.background = bg.value), 'canvas-bg'));
       const grid = h('input', { type: 'number', value: c.grid, min: 2, max: 100 });
       grid.addEventListener('change', () => canvasMut((cv) => (cv.grid = Math.max(2, Math.min(100, parseInt(grid.value, 10) || 10))), 'canvas-grid'));
-      const aid = (key, label, chk) => {
+      const aid = (key, label) => {
         const i = h('input', { type: 'checkbox', checked: !!c[key] });
-        i.addEventListener('change', () => { canvasMut((cv) => (cv[key] = i.checked)); const t = document.getElementById(chk); if (t) t.checked = i.checked; });
+        i.addEventListener('change', () => { canvasMut((cv) => (cv[key] = i.checked)); });
         return h('label', { class: 'inline-check' }, i, label);
       };
       return [
@@ -229,22 +233,44 @@ export function openSettings(topic = null, opts = {}) {
           hint('The canvas is scaled to fit whatever screen opens the dashboard; pick the size that matches your iPad so it fills the screen exactly. Page tabs take about 64px at the bottom in Operate mode: turn them off (', goto('screens', 'Screens'), ') and use “Go to dashboard page” buttons for an edge-to-edge layout.')),
         group('Background and grid',
           h('div', { class: 'grid2' }, field('Canvas colour', bg), field('Grid size (px)', grid)),
-          hint('Each page can have its own background instead: click an empty spot on the canvas → Properties → Background.')),
+          hint('Each page can have its own background instead: click an empty spot on the canvas, then Background on the right.')),
         group('While editing',
-          aid('snap', 'Snap widgets to the grid', 'chk-snap'),
-          aid('guides', 'Guides: snap to the middle, thirds and quarters, and line up with other widgets', 'chk-guides'),
-          aid('statusBar', 'Show where the iPad’s status bar (time, Wi-Fi, battery) sits over the dashboard', 'chk-statusbar'),
-          hint('These are also in the toolbar and the canvas’s right-click menu.')),
+          aid('snap', 'Snap widgets to the grid'),
+          aid('guides', 'Guides: snap to the middle, thirds and quarters, and line up with other widgets'),
+          aid('statusBar', 'Show where the iPad’s status bar (time, Wi-Fi, battery) sits over the dashboard'),
+          hint('These are also under View in the toolbar.')),
       ];
     },
 
     styles() {
-      const name = (k, g) => (SKINS.find((x) => x[0] === k) || SKINS.find((x) => x[0] === 'simple'))[1] + (k === 'glass' ? ` (${g === 'clear' ? 'Clear' : 'Regular'})` : '');
-      const badge = (t) => h('span', { class: 'set-badge' }, t);
+      const name = (k, g) => SKINS.find((x) => x[0] === k)[1] + (k === 'glass' && g === 'clear' ? ' (Clear)' : '');
+      const ws = newWidgetSkin(), wg = newWidgetGlass(), ms = menuSkin(), mg = menuGlass();
+      const same = ws === ms && (ws !== 'glass' || wg === mg);
+      const grid = h('div', { class: 'skin-grid style-main', role: 'radiogroup', 'aria-label': 'Dashboard style' }, ...SKINS.map(([k, label, desc]) => {
+        const on = same && k === ws;
+        return h('button', { type: 'button', role: 'radio', 'aria-checked': String(on), class: 'skin-card' + (on ? ' active' : ''), title: desc, onclick: () => { setDashboardStyle(k, wg); renderPane(); } },
+          skinPreview(k), h('b', {}, on ? icon('check_circle') : null, label));
+      }));
+      const glass = same && ws === 'glass' ? field('Glass', h('div', { class: 'seg' }, ...[['regular', 'Regular'], ['clear', 'Clear']].map(([k, l]) => h('button', { type: 'button', class: k === wg ? 'active' : '', onclick: () => { setDashboardStyle('glass', k); renderPane(); } }, l)))) : null;
+      const others = countOtherStyles(ws, wg), them = `${others} widget${others === 1 ? '' : 's'}`;
+      const restyle = others ? h('div', { class: 'style-restyle' }, icon('format_paint'),
+        h('span', {}, h('b', {}, `${them} on your pages ${others === 1 ? 'has' : 'have'} a different style`), h('small', {}, `Bring ${others === 1 ? 'it' : 'them'} in line with ${name(ws, wg)}. Colours you picked yourself on ${others === 1 ? 'it' : 'them'} are replaced; undo puts them back.`)),
+        h('button', { type: 'button', onclick: async () => {
+          if (!(await confirmDialog(`Restyle ${them} to ${name(ws, wg)}?`, 'Restyle'))) return;
+          restyleEverything(ws, wg);
+          renderPane();
+          toast(`${them} restyled`, 'ok', { action: { label: 'Undo', onClick: () => { undo(); if (win) renderPane(); } } });
+        } }, 'Restyle')) : null;
+      const apart = h('details', { class: 'style-apart', open: !same || curOpts.apart },
+        h('summary', {}, icon('chevron_right'), 'Set widgets and menus separately'),
+        h('div', { class: 'style-apart-body' },
+          group(`New widgets: ${name(ws, wg)}`, newWidgetStylePicker(() => { curOpts.apart = true; renderPane(); })),
+          group(`Menus and pop-ups: ${name(ms, mg)}`, menuStylePicker(() => { curOpts.apart = true; renderPane(); }))));
+      apart.addEventListener('toggle', () => { curOpts.apart = apart.open; });
       return [
-        group(null, h('h3', {}, 'Style for new widgets ', badge(name(newWidgetSkin(), newWidgetGlass()))), newWidgetStylePicker(renderPane)),
-        group(null, h('h3', {}, 'Menus & pop-ups style ', badge(name(menuSkin(), menuGlass()))), menuStylePicker(renderPane)),
-        hint('To restyle widgets that are already on a page, select them and use their Widget Style Skin (Properties → Appearance), or “Use a skin on the whole page…” there.'),
+        group('Pick a style', hint(same ? 'New widgets, menus, pop-ups and the lock screen all follow it.' : 'Widgets and menus have different styles right now. Pick one here to use it for both.'), grid, glass),
+        restyle,
+        apart,
       ];
     },
 
@@ -293,7 +319,7 @@ export function openSettings(topic = null, opts = {}) {
             h('button', { class: 'set-link', type: 'button', onclick: () => show('idle') }, icon('bedtime'), h('span', {}, h('b', {}, 'Inactivity screen'), h('small', {}, idle.on ? `On: dims after ${timeLabel(idle.after)}` : 'Off'))),
             h('button', { class: 'set-link', type: 'button', onclick: () => show('lock') }, icon('lock'), h('span', {}, h('b', {}, 'Lock screen'), h('small', {}, 'How a locked screen looks'))),
             h('button', { class: 'set-link', type: 'button', onclick: () => show('pins') }, icon('password'), h('span', {}, h('b', {}, 'PINs'), h('small', {}, (S.locks.pinLength || 0) > 0 ? 'A lock PIN is set' : 'No lock PIN yet'))),
-            h('button', { class: 'set-link', type: 'button', onclick: () => show('styles') }, icon('palette'), h('span', {}, h('b', {}, 'Menus & pop-ups style'), h('small', {}, (SKINS.find((x) => x[0] === menuSkin()) || SKINS.find((x) => x[0] === 'simple'))[1]))))),
+            h('button', { class: 'set-link', type: 'button', onclick: () => show('styles') }, icon('palette'), h('span', {}, h('b', {}, 'Style'), h('small', {}, (SKINS.find((x) => x[0] === menuSkin()) || SKINS.find((x) => x[0] === 'simple'))[1]))))),
       ];
     },
 
@@ -429,7 +455,7 @@ export function openSettings(topic = null, opts = {}) {
       const skinName = (SKINS.find((x) => x[0] === menuSkin()) || SKINS.find((x) => x[0] === 'simple'))[1] + (menuSkin() === 'glass' ? ` (${menuGlass() === 'clear' ? 'Clear' : 'Regular'})` : '');
       const left = h('div', { class: 'idd-left', style: { width: W + 'px' } }, box,
         h('button', { type: 'button', class: 'ib idd-try', onclick: () => previewLockScreen(menuSkinClasses(), { ...d }) }, icon('fullscreen'), 'Preview full screen'),
-        hint(`It wears your Menus & pop-ups style (${skinName}). `, goto('styles', 'Change it in Styles')));
+        hint(`It wears your style (${skinName}). `, goto('styles', 'Change the style')));
       return [
         n ? null : h('div', { class: 'set-note warn' }, icon('lock_open'), h('span', {}, 'Screens can’t be locked until there’s a lock PIN: ', goto('pins', 'set one in PINs'), '.')),
         h('div', { class: 'idd' }, h('div', { class: 'idd-cols' }, left, opts)),
@@ -463,7 +489,7 @@ export function openSettings(topic = null, opts = {}) {
         state,
         group('NDI runtime', computerNote(),
           field('NDI library (libndi.dylib)', compInput('ndiLibrary', { placeholder: 'find it automatically' })),
-          hint('Leave it blank to find it automatically. NDI video widgets show a source’s picture; pick the source in the widget’s Properties.')),
+          hint('Leave it blank to find it automatically. NDI video widgets show a source’s picture; pick the source on the widget itself.')),
       ];
     },
 
@@ -508,13 +534,15 @@ export function openSettings(topic = null, opts = {}) {
   const pane = h('div', { class: 'set-pane' });
   nav.append(h('div', { class: 'set-search-wrap' }, icon('search'), search), list);
   for (const [key, title, ic, sub] of TOPICS) {
+    if (TOPIC_GROUPS[key]) list.append(h('div', { class: 'set-nav-label' }, TOPIC_GROUPS[key]));
     list.append(h('button', { type: 'button', class: 'set-topic', 'data-key': key, onclick: () => show(key) },
       icon(ic), h('span', {}, h('b', {}, title), h('small', {}, sub))));
   }
   search.addEventListener('input', () => {
     const q = search.value.trim().toLowerCase();
     let first = null;
-    for (const b of list.children) {
+    for (const b of list.querySelectorAll('.set-nav-label')) b.classList.toggle('hidden', !!q);
+    for (const b of list.querySelectorAll('.set-topic')) {
       const t = TOPICS.find(([k]) => k === b.dataset.key);
       const hit = !q || q.split(/\s+/).every((w) => `${t[1]} ${t[3]} ${t[4]}`.toLowerCase().includes(w));
       b.classList.toggle('hidden', !hit);
@@ -523,7 +551,7 @@ export function openSettings(topic = null, opts = {}) {
     if (first && list.querySelector(`[data-key="${cur}"]`).classList.contains('hidden')) show(first);
   });
   search.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { const b = [...list.children].find((x) => !x.classList.contains('hidden')); if (b) show(b.dataset.key); }
+    if (e.key === 'Enter') { const b = [...list.querySelectorAll('.set-topic')].find((x) => !x.classList.contains('hidden')); if (b) show(b.dataset.key); }
   });
 
   function renderPane() {
@@ -534,7 +562,7 @@ export function openSettings(topic = null, opts = {}) {
     pane.replaceChildren(h('div', { class: 'set-head' }, icon(t[2]), h('div', {}, h('h2', {}, t[1]), h('div', { class: 'muted small' }, t[3]))), ...BUILD[cur]().filter(Boolean));
     pane.scrollTop = pane._topic === cur ? top : 0;
     pane._topic = cur;
-    for (const b of list.children) b.classList.toggle('active', b.dataset.key === cur);
+    for (const b of list.querySelectorAll('.set-topic')) b.classList.toggle('active', b.dataset.key === cur);
   }
   function show(topic, opts = {}) {
     if (topic && TOPICS.some(([k]) => k === topic)) cur = topic;

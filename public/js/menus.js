@@ -7,7 +7,7 @@ import {
   selectOnly, canvasPoint, copyStyle, styleClipboard, pasteStyle, sendSelectedToPage,
 } from './editor.js';
 import { layerName } from './layers.js';
-import { savePresetDialog, chooseImage } from './inspector.js';
+import { savePresetDialog, chooseImage, showTab, restylePage } from './inspector.js';
 import { buildPreset } from './templates.js';
 import { nextVarName } from './editor.js';
 
@@ -44,7 +44,7 @@ export function initMenus(d) {
   });
 }
 
-const showProperties = () => { ls.set('side', 'inspector'); deps.renderSide(); };
+const showProperties = () => deps.renderSide();
 const otherPages = () => pagesInOrder().filter((p) => p !== currentPage());
 
 // ---------------------------------------------------------------- widget
@@ -61,9 +61,10 @@ function widgetMenu(e, id) {
 
   contextMenu(e.clientX, e.clientY, [
     { header: many ? `${sel.length} widgets selected` : `${layerName(w)} · ${TYPES[w.type]}` },
-    { label: 'Edit properties', icon: 'tune', onClick: showProperties },
-    !many && w.type === 'button' ? { label: 'Edit actions', icon: 'bolt', onClick: () => { sessionStorage.setItem('insp.tab', 'function'); showProperties(); } } : null,
-    !many ? { label: 'Rename layer…', icon: 'drive_file_rename_outline', onClick: async () => {
+    !many ? { label: 'What it does', icon: 'bolt', onClick: () => showTab('function') } : null,
+    !many ? { label: 'Appearance', icon: 'palette', onClick: () => showTab('look') } : null,
+    !many ? { label: 'Feedback', icon: 'sensors', onClick: () => showTab('feedback') } : null,
+    !many ? { label: 'Rename…', icon: 'drive_file_rename_outline', onClick: async () => {
       const v = await promptDialog('Layer name', w.name || layerName(w));
       if (v != null) mutate(() => { const t = findWidget(id); if (t) t.name = v.trim() || undefined; });
     } } : null,
@@ -160,6 +161,7 @@ function canvasMenu(e) {
     { label: 'Snap to guides (middle, thirds, quarters)', checked: !!S.dashboard.canvas.guides, icon: 'border_inner', onClick: () => mutate((d) => (d.canvas.guides = !d.canvas.guides)) },
     '-',
     { label: 'Page settings', icon: 'web', onClick: () => { selectOnly(null); showProperties(); } },
+    { label: 'Restyle this page…', icon: 'palette', disabled: !page.widgets.length, onClick: restylePage },
     { label: 'Canvas size & grid…', icon: 'aspect_ratio', onClick: () => deps.openSettings('canvas') },
     { label: 'Settings…', icon: 'settings', shortcut: MAC ? '⌘,' : 'Ctrl+,', onClick: () => deps.openSettings() },
     { label: 'Save page as preset…', icon: 'bookmark_add', disabled: !page.widgets.length, onClick: () => savePresetDialog(page) },

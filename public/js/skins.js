@@ -173,6 +173,28 @@ export function setMenuSkin(key, glass = 'regular') {
   }, { source: 'inspector' });
 }
 
+/** One style for everything: new widgets and the menus together. One undo step. (Settings → Style) */
+export function setDashboardStyle(key, glass = 'regular') {
+  mutate((d) => {
+    for (const [skin, kind] of [['newSkin', 'newGlass'], ['menuSkin', 'menuGlass']]) {
+      if (key === 'simple' || !PALETTES[key]) delete d[skin]; else d[skin] = key;
+      if (key === 'glass' && glass === 'clear') d[kind] = 'clear'; else delete d[kind];
+    }
+  }, { source: 'inspector' });
+}
+const GLASSLESS = ['label', 'ndi', 'web', 'image'];
+const wears = (w, key, glass) => skinOf(w) === key && (key !== 'glass' || GLASSLESS.includes(w.type) || (w.glass === 'clear') === (glass === 'clear'));
+/** How many widgets, on every page, aren't in this style. */
+export const countOtherStyles = (key, glass) => S.dashboard.pages.reduce((n, p) => n + p.widgets.filter((w) => !wears(w, key, glass)).length, 0);
+/** Restyle every widget on every page that isn't in this style already. One undo step. */
+export function restyleEverything(key, glass = 'regular') {
+  mutate((d) => {
+    for (const p of d.pages) for (const w of p.widgets) {
+      if (!wears(w, key, glass)) dressWidget(w, key, glass);
+    }
+  });
+}
+
 const MENU_CLASSES = ['ui-skinned', ...Object.keys(PALETTES).map((k) => 'ui-' + k), 'ui-glass-clear'];
 /** The classes that dress menus and pop-ups (inside the element that has them) in a skin; none for Simple. */
 export function menuSkinClasses(key = menuSkin(), glass = menuGlass()) {

@@ -394,7 +394,7 @@ export function inactivityPanel({ width = 340 } = {}) {
   };
   const left = h('div', { class: 'idd-left' }, box,
     h('button', { type: 'button', class: 'ib idd-try', onclick: () => previewIdle({ ...d }) }, h('span', { class: 'material-icons' }, 'fullscreen'), 'Preview full screen'),
-    h('div', { class: 'hint keep' }, `It wears your Menus & pop-ups style (${skinName}). `, h('button', { type: 'button', class: 'linkish', onclick: () => bus.emit('settings', 'styles') }, 'Change it in Styles')));
+    h('div', { class: 'hint keep' }, `It wears your style (${skinName}). `, h('button', { type: 'button', class: 'linkish', onclick: () => bus.emit('settings', 'styles') }, 'Change the style')));
   left.style.width = W + 'px';
   pickMotion(d.motion);
   timer = setInterval(() => view?.tick(), 1000);

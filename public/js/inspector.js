@@ -1,4 +1,4 @@
-// Properties panel for the selected widget(s), including variable-driven rules.
+// The right-hand panel for the selected widget(s), including variable-driven rules.
 import { S, bus, mutate, currentPage, findWidget, api, toast, OPS, testRule, varValue, sendAction, setPage, feedbackLoc, actionHasLoc, uid, clone, liveOp, topPages, subpagesOf, pageParent, pageLabel, pagesInOrder, movePage, setPageParent, deletePage } from './state.js';
 import { widgetsPreview } from './templates.js';
 import { TRANSITIONS, EASINGS, DEFAULT_TRANSITION, usesDirection, liftPage, playTransition } from './transitions.js';
@@ -7,13 +7,16 @@ import { TYPES, SHAPES, FONT_NAMES, SHAPE_CSS, WIDGET_ICONS, HOLD_STYLES, previe
 import { deleteSelected, duplicateSelected, zOrder, align } from './editor.js';
 import { companionBrowser } from './panels.js';
 import { SKINS, presetFor, applySkin, skinOf, pageWidgetIds, setGlassVariant, newWidgetSkin, newWidgetGlass, setNewWidgetSkin, menuSkin, menuGlass, setMenuSkin, menuSkinClasses, dressMenus } from './skins.js';
+import { slidePill } from './motion.js';
+import { layerName } from './layers.js';
 import { previewLockScreen } from './lock.js';
 import { ptzStatus } from './ndi.js';
 import { trackStatusOf } from './track.js';
 
-let root;
+let root, foot;
 export function initInspector(el) {
   root = el;
+  foot = document.getElementById('side-foot');
   // every slider in this panel gets a box to type an exact value into — including ones added later
   let queued = false;
   new MutationObserver(() => {
@@ -390,11 +393,32 @@ export function render() {
   root.innerHTML = '';
   const sel = [...S.selection].map(findWidget).filter(Boolean);
   closeInfo();
+  if (sel.length !== 1) tabFor = null; // picking a widget again starts on Function
   if (!sel.length) root.append(pageInspector());
   else if (sel.length > 1) root.append(multiInspector(sel));
   else root.append(widgetInspector(sel[0]));
   tuckHints(root);
-  root.scrollTop = scroll;
+  renderFoot(sel.length === 1 ? sel[0] : null);
+  const id = sel.map((w) => w.id).join();
+  root.scrollTop = id === shownFor ? scroll : 0;
+  shownFor = id;
+}
+let shownFor = null;
+
+/** Always in view under the panel: where the selected widget is, how big, how it stacks, lock and hide. */
+function renderFoot(w) {
+  foot.classList.toggle('hidden', !w);
+  if (!w) return foot.replaceChildren();
+  const geo = (k, label, name) => { const i = number(w, k); i.dataset.geo = k; i.setAttribute('aria-label', name); return h('label', { class: 'geo', title: name }, h('span', {}, label), i); };
+  const z = (where, icon, tip) => h('button', { type: 'button', class: 'icon-btn', title: tip, 'aria-label': tip, onclick: () => zOrder(where) }, h('span', { class: 'material-icons' }, icon));
+  const flip = (key, on, off, tipOn, tipOff) => h('button', { type: 'button', class: 'icon-btn' + (w[key] ? ' on' : ''), title: w[key] ? tipOn : tipOff, 'aria-label': w[key] ? tipOn : tipOff, 'aria-pressed': String(!!w[key]), onclick: () => { edit(w, key, w[key] ? undefined : true); render(); } }, h('span', { class: 'material-icons' }, w[key] ? on : off));
+  foot.replaceChildren(
+    h('div', { class: 'geo-row' }, geo('x', 'X', 'Distance from the left'), geo('y', 'Y', 'Distance from the top'), geo('w', 'W', 'Width'), geo('h', 'H', 'Height')),
+    h('div', { class: 'foot-tools' },
+      z('front', 'flip_to_front', 'Bring to front (⇧⌘])'), z('forward', 'arrow_upward', 'One step forward (⌘])'), z('backward', 'arrow_downward', 'One step back (⌘[)'), z('back', 'flip_to_back', 'Send to back (⇧⌘[)'),
+      h('span', { class: 'grow' }),
+      flip('locked', 'lock', 'lock_open', 'Locked: clicks on the canvas go through it. Click to unlock', 'Lock, so clicks on the canvas go through it'),
+      flip('hidden', 'visibility_off', 'visibility', 'Hidden in Operate mode. Click to show', 'Hide in Operate mode')));
 }
 
 /** Called on variable updates — refresh the live values / rule badges without rebuilding. */
@@ -407,7 +431,7 @@ export function updateGeometry() {
   const sel = [...S.selection].map(findWidget).filter(Boolean);
   if (sel.length !== 1) return;
   for (const k of ['x', 'y', 'w', 'h']) {
-    const inp = root.querySelector(`[data-geo=${k}]`);
+    const inp = foot.querySelector(`[data-geo=${k}]`);
     if (inp && document.activeElement !== inp) inp.value = sel[0][k];
   }
 }
@@ -439,40 +463,41 @@ function pageInspector() {
   const icon = (n) => h('span', { class: 'material-icons' }, n);
   return h('div', {},
     h('div', { class: 'page-insp-head' }, icon('web'), h('b', {}, 'Page'), h('span', { class: 'muted' }, '· ' + pageLabel(page))),
-    h('div', { class: 'empty-insp compact' }, 'Select a widget to edit it, or add one from the toolbar.', h('br'), h('span', { class: 'small' }, 'Tip: drag on empty canvas to select several; ⌘D duplicates; arrow keys nudge (⇧ = grid step); hold ⌥ while dragging to ignore the grid.')),
-    section('This page', true,
+    h('div', { class: 'page-tip' }, page.widgets.length ? 'Click a widget to edit it. These settings are for the page itself.' : 'Nothing on this page yet: add widgets from the left.'),
+    section('Name and place', true,
       field('Page name', name),
       home,
       field('Subpage of', under),
       kids.length ? h('div', { class: 'hint' }, `Has ${kids.length} subpage${kids.length === 1 ? '' : 's'}: ${kids.map((k) => k.name).join(', ')}.`) : null,
       h('div', { class: 'row' },
-        h('button', { disabled: idx <= 0, onclick: () => movePage(page, -1) }, '◀ Move left'),
-        h('button', { disabled: idx < 0 || idx === sibs.length - 1, onclick: () => movePage(page, 1) }, 'Move right ▶')),
+        h('button', { disabled: idx <= 0, onclick: () => movePage(page, -1) }, icon('chevron_left'), 'Move left'),
+        h('button', { disabled: idx < 0 || idx === sibs.length - 1, onclick: () => movePage(page, 1) }, 'Move right', icon('chevron_right'))),
       !parent ? h('button', { onclick: () => document.getElementById('btn-add-subpage').click() }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'subdirectory_arrow_right'), ' Add a subpage…') : null),
     section('Background', true, ...pageBgControls(page)),
     transitionSection(page),
     h('div', { class: 'page-actions' },
-      h('button', { class: 'primary save-preset', disabled: !page.widgets.length, title: page.widgets.length ? 'Saves this layout (widgets, looks and actions) so you can start new pages from it under “Add page”' : 'Add some widgets first', onclick: () => savePresetDialog(page) },
+      h('button', { class: 'save-preset', disabled: !page.widgets.length, title: page.widgets.length ? 'Saves this layout (widgets, looks and actions) so you can start new pages from it under “Add page”' : 'Add some widgets first', onclick: () => savePresetDialog(page) },
         icon('bookmark_add'), 'Save as preset…'),
       h('button', { class: 'danger', disabled: pages.length < 2, onclick: async () => {
         const msg = kids.length ? `Delete page “${page.name}” and all its widgets? Its ${kids.length} subpage${kids.length === 1 ? '' : 's'} will become normal pages.` : `Delete page “${page.name}” and all its widgets?`;
         if (!(await confirmDialog(msg, 'Delete', true))) return;
         deletePage(page);
       } }, icon('delete'), 'Delete page')),
-    dashboardCard(),
+    page.widgets.length ? h('button', { class: 'quiet-row', title: 'Choose a style for every widget on this page', onclick: () => restylePage() }, icon('palette'), 'Restyle this page…') : null,
   );
 }
 
-/** At the bottom of the page panel: where the settings for the whole dashboard are. */
-function dashboardCard() {
-  const go = (tab, icon, label) => h('button', { class: 'ib', onclick: () => bus.emit('settings', tab) }, h('span', { class: 'material-icons' }, icon), label);
-  return h('div', { class: 'dash-card' },
-    h('div', { class: 'dash-card-title' }, h('span', { class: 'material-icons' }, 'settings'), 'For the whole dashboard'),
-    h('div', { class: 'dash-card-sub' }, 'Styles for new widgets and for menus, the canvas size, screens, lock and more are in Settings.'),
-    h('div', { class: 'dash-card-btns' }, go('styles', 'palette', 'Styles'), go('canvas', 'aspect_ratio', 'Canvas'), go('screens', 'tablet_mac', 'Screens'), go(null, 'tune', 'All settings')));
+/** Give every widget on this page one style (Settings → Style is for the whole dashboard). */
+export async function restylePage() {
+  const ids = pageWidgetIds();
+  const pick = await pickSkin(`Restyle all ${ids.length} widget${ids.length === 1 ? '' : 's'} on this page`);
+  if (!pick) return;
+  applySkin(ids, pick);
+  render();
+  toast(`This page is now in ${SKINS.find((x) => x[0] === pick)[1]}`, 'ok');
 }
 
-/** The skin every widget added from now on starts in (one choice for the whole dashboard). Settings → Styles. */
+/** The skin every widget added from now on starts in (one choice for the whole dashboard). Settings → Style. */
 export function newWidgetStylePicker(rerender) {
   const cur = newWidgetSkin();
   const grid = h('div', { class: 'skin-grid' });
@@ -489,11 +514,11 @@ export function newWidgetStylePicker(rerender) {
     kind = field('Glass', box);
   }
   return h('div', { class: 'style-picker' }, grid, kind,
-    h('div', { class: 'hint keep' }, 'Every widget you add from now on, on any page, starts in this skin, and it’s the style picked for you when you add a page from a layout or preset. Widgets already on your pages keep their look (restyle them from their own Widget Style Skin, or with “Use a skin on the whole page…”), and duplicated or pasted widgets keep the look they were copied with.'));
+    h('div', { class: 'hint keep' }, 'Every widget you add from now on, on any page, starts in this skin, and it’s the style picked for you when you add a page from a layout or preset. Widgets already on your pages keep their look, and duplicated or pasted widgets keep the look they were copied with.'));
 }
 
 // ---------------------------------------------------------------- menus & pop-ups style
-/** The skin Operate mode's own menus and pop-ups wear on every screen (one choice for the whole dashboard). Settings → Styles. */
+/** The skin Operate mode's own menus and pop-ups wear on every screen (one choice for the whole dashboard). Settings → Style. */
 export function menuStylePicker(rerender) {
   const cur = menuSkin(), g = menuGlass();
   const grid = h('div', { class: 'skin-grid' });
@@ -593,7 +618,7 @@ function transitionSection(page) {
       toast('Every page now uses this transition');
     } }, 'Use on all pages')));
   body.push(h('div', { class: 'hint' }, 'Plays when a screen in Operate mode switches to this page — by tab, subpage, a “Go to page” button or Automation.'));
-  return section('Page transition', true, ...body);
+  return section('Page transition', false, ...body);
 }
 
 /** Save the current page's layout so new pages can start from it. */
@@ -661,7 +686,7 @@ export function skinPreview(key) {
     h('span', { class: 'sp-meter', style: { background: meter.track } }, h('i', { style: { background: meter.fill, boxShadow: glow(meter.fill),
       WebkitMaskImage: key === 'analog' || key === 'neon' ? 'repeating-linear-gradient(to top, #000 0 3px, transparent 3px 5px)' : 'none' } })));
 }
-/** Pick a preset for these widgets; 'all' adds a button to restyle the whole page. */
+/** A different style for just these widgets. Folded away: the dashboard's style is chosen once, in Settings → Style. */
 function skinSection(ws, title) {
   const ids = ws.map((w) => w.id);
   const cur = new Set(ws.map(skinOf));
@@ -671,7 +696,6 @@ function skinSection(ws, title) {
       skinPreview(key),
       h('b', {}, cur.size === 1 && cur.has(key) ? h('span', { class: 'material-icons' }, 'check_circle') : null, label)));
   }
-  const pageIds = pageWidgetIds();
   // Liquid Glass: Apple's two kinds of glass
   let glassKind = null;
   const glassy = ws.filter((w) => !['label', 'ndi', 'web', 'image'].includes(w.type));
@@ -684,31 +708,13 @@ function skinSection(ws, title) {
     glassKind = h('div', {}, field('Glass', box),
       h('div', { class: 'hint' }, 'Regular is frosted, so text stays easy to read over anything. Clear is barely frosted, for widgets over a picture, video or a lively background; keep its text bold and bright.'));
   }
-  // shortcut: make this skin the one new widgets start in
-  let forNew = null;
-  if (cur.size === 1) {
-    const only = [...cur][0];
-    const kinds = new Set(glassy.map((w) => (w.glass === 'clear' ? 'clear' : 'regular')));
-    const g = only === 'glass' && kinds.size === 1 ? [...kinds][0] : 'regular';
-    const name = SKINS.find((x) => x[0] === only)[1] + (only === 'glass' && g === 'clear' ? ' (Clear)' : '');
-    forNew = only === newWidgetSkin() && (only !== 'glass' || g === newWidgetGlass())
-      ? h('div', { class: 'skin-new-note' }, h('span', { class: 'material-icons' }, 'star'), `New widgets start in ${name}.`)
-      : h('button', { class: 'skin-all skin-new-btn', title: 'Every widget you add from now on starts in this skin. Change it any time in Settings → Styles.', onclick: () => { setNewWidgetSkin(only, g); render(); toast(`New widgets will start in ${name}`); } },
-        h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'star_outline'), ` Use ${name} for new widgets`);
-  }
   const body = [
     grid,
     glassKind,
-    forNew,
-    h('div', { class: 'hint' }, ws.length > 1
-      ? `Restyles all ${ws.length} selected widgets at once. Their colours, shape, border and typeface change; text, icons and pictures stay. Undo (⌘Z) puts them back.`
-      : 'Restyles this widget’s colours, shape, border and typeface; its text, icon and picture stay. Fine-tune anything in Widget Style just below. To restyle several at once, drag a box around them on the canvas.'),
-    pageIds.length > ws.length ? h('button', { class: 'skin-all', title: 'Choose a skin for every widget on this page', onclick: async () => {
-      const pick = await pickSkin(`Restyle all ${pageIds.length} widgets on this page`);
-      if (pick) { applySkin(pageIds, pick); render(); toast(`Applied ${SKINS.find((x) => x[0] === pick)[1]} to the whole page`); }
-    } }, h('span', { class: 'material-icons', style: { fontSize: '17px', verticalAlign: '-3px' } }, 'select_all'), ' Use a skin on the whole page…') : null,
+    h('div', { class: 'hint' }, 'Changes colours, shape, border and typeface; text, icons and pictures stay. Undo (⌘Z) puts it back.'),
+    h('button', { class: 'linkish', type: 'button', onclick: () => bus.emit('settings', 'styles') }, 'Set the style for the whole dashboard'),
   ];
-  return section(title, true, ...body);
+  return section(title, false, ...body);
 }
 function pickSkin(title) {
   return new Promise((resolve) => {
@@ -721,18 +727,22 @@ function pickSkin(title) {
 }
 
 function multiInspector(sel) {
-  const a = (k, l, t) => h('button', { title: t, onclick: () => align(k) }, l);
+  const ic = (n) => h('span', { class: 'material-icons' }, n);
+  const a = (k, icon, t) => h('button', { title: t, 'aria-label': t, onclick: () => align(k) }, ic(icon));
+  const b = (k, icon, l, t) => h('button', { class: 'ib', title: t, onclick: () => align(k) }, ic(icon), l);
   return h('div', {},
-    h('p', { class: 'muted' }, `${sel.length} widgets selected`),
+    h('div', { class: 'insp-head' }, h('div', { class: 'insp-title' }, ic('select_all'), h('b', {}, `${sel.length} widgets`)),
+      h('button', { class: 'icon-btn', title: 'Duplicate (⌘D)', 'aria-label': 'Duplicate', onclick: duplicateSelected }, ic('content_copy')),
+      h('button', { class: 'icon-btn danger-ghost', title: 'Delete', 'aria-label': 'Delete', onclick: deleteSelected }, ic('delete'))),
     section('Arrange', true,
-      h('div', { class: 'align-bar' }, a('left', '⇤', 'Align left'), a('hcenter', '↔', 'Align centers horizontally'), a('right', '⇥', 'Align right'), a('top', '⤒', 'Align top'), a('vcenter', '↕', 'Align middles'), a('bottom', '⤓', 'Align bottom')),
-      h('div', { class: 'grid3' }, a('dist-h', 'Space H', 'Distribute horizontally'), a('dist-v', 'Space V', 'Distribute vertically'), a('same-size', 'Same size', 'Make all the size of the first selected')),
-      h('div', { class: 'grid2' }, h('button', { onclick: () => zOrder('front') }, 'Bring to front'), h('button', { onclick: () => zOrder('back') }, 'Send to back')),
-      h('div', { class: 'grid2' }, h('button', { onclick: duplicateSelected }, 'Duplicate'), h('button', { class: 'danger', onclick: deleteSelected }, 'Delete'))),
-    skinSection(sel, 'Widget Style Skin (all selected)'),
-    section('Quick style (all selected)', true,
+      h('div', { class: 'align-bar' }, a('left', 'align_horizontal_left', 'Align left'), a('hcenter', 'align_horizontal_center', 'Align centers horizontally'), a('right', 'align_horizontal_right', 'Align right'), a('top', 'align_vertical_top', 'Align top'), a('vcenter', 'align_vertical_center', 'Align middles'), a('bottom', 'align_vertical_bottom', 'Align bottom')),
+      h('div', { class: 'grid2' }, b('dist-h', 'horizontal_distribute', 'Space across', 'Distribute horizontally'), b('dist-v', 'vertical_distribute', 'Space down', 'Distribute vertically')),
+      b('same-size', 'aspect_ratio', 'Make the same size', 'Make all the size of the first selected'),
+      h('div', { class: 'grid2' }, h('button', { class: 'ib', onclick: () => zOrder('front') }, ic('flip_to_front'), 'To front'), h('button', { class: 'ib', onclick: () => zOrder('back') }, ic('flip_to_back'), 'To back'))),
+    section('Colours', true,
       quickStyle(sel, 'style.bg', 'Background'),
-      quickStyle(sel, 'style.fg', 'Text color')),
+      quickStyle(sel, 'style.fg', 'Text')),
+    skinSection(sel, 'A different style for these'),
   );
 }
 function quickStyle(sel, path, label) {
@@ -742,25 +752,44 @@ function quickStyle(sel, path, label) {
 }
 
 const TABS = [
-  ['look', 'Appearance', 'Text, icon, shape, colours and image'],
   ['function', 'Function', 'What it does'],
-  ['feedback', 'Feedback', 'Companion look and variable rules'],
-  ['layout', 'Layout', 'Position, size and layer'],
+  ['look', 'Appearance', 'Text, icon, colours, shape and picture'],
+  ['feedback', 'Feedback', 'How it changes with Companion: live looks and variable rules'],
 ];
+// Picking a widget always starts on Function; the tab then stays put while that widget is selected.
+let curTab = 'function', tabFor = null, nextTab = null;
+/** Open this tab ('function' | 'look' | 'feedback') for the selected widget, or the next one selected. */
+export function showTab(k) { nextTab = k; if (S.selection.size === 1) render(); }
 
+/** What it says is part of the first thing people set, so these have it on Function too. */
+const LABEL_FIRST = ['button', 'fader', 'dial', 'switch', 'strip', 'meter', 'ndi', 'joystick', 'zoom', 'status', 'checklist'];
 function widgetInspector(w) {
   const t = w.type;
+  if (tabFor !== w.id) { curTab = 'function'; tabFor = w.id; }
+  if (nextTab) { curTab = nextTab; nextTab = null; }
+  const name = h('input', { class: 'insp-name', value: w.name || '', placeholder: layerName(w), title: 'Rename (shown in Layers)', 'aria-label': 'Widget name' });
+  name.addEventListener('input', () => edit(w, 'name', name.value.trim() || undefined));
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') name.blur(); });
+  const ic = (n) => h('span', { class: 'material-icons' }, n);
   const header = h('div', { class: 'insp-head' },
-    h('div', { class: 'insp-title' }, h('span', { class: 'material-icons type-ico' }, WIDGET_ICONS[t]), h('b', {}, TYPES[t]), w.name ? h('span', { class: 'muted small' }, ' · ' + w.name) : null),
-    h('button', { title: 'Duplicate (⌘D)', onclick: duplicateSelected }, '⧉'),
-    h('button', { class: 'danger', title: 'Delete', onclick: deleteSelected }, '🗑'));
+    h('span', { class: 'material-icons type-ico' }, WIDGET_ICONS[t]),
+    h('div', { class: 'insp-title' }, name, h('small', {}, TYPES[t])),
+    h('button', { class: 'icon-btn', title: 'Duplicate (⌘D)', 'aria-label': 'Duplicate', onclick: duplicateSelected }, ic('content_copy')),
+    h('button', { class: 'icon-btn danger-ghost', title: 'Delete (⌫)', 'aria-label': 'Delete', onclick: deleteSelected }, ic('delete')));
 
   // what each tab holds for this widget type
   const tabs = {
-    look: t === 'image'
-      ? [skinSection([w], 'Widget Style Skin'), styleSection(w), imageSection(w), textSection(w)]
-      : [skinSection([w], 'Widget Style Skin'), styleSection(w), textSection(w), t === 'button' ? iconSection(w) : null, t === 'strip' ? stripNameSection(w) : null, t === 'strip' ? stripButtonLooks(w) : null, imageSection(w)],
+    look: [
+      t === 'image' ? imageSection(w) : null,
+      textSection(w),
+      t === 'button' ? iconSection(w) : null,
+      t === 'strip' ? stripNameSection(w) : null, t === 'strip' ? stripButtonLooks(w) : null,
+      styleSection(w),
+      t !== 'image' ? imageSection(w) : null,
+      skinSection([w], 'A different style for this one'),
+    ],
     function: [
+      LABEL_FIRST.includes(t) ? field(t === 'ndi' ? 'Name shown on the video' : t === 'button' ? 'Text on the button' : 'Label', text(w, 'label', { area: t === 'button' })) : null,
       t === 'ndi' ? ndiSection(w) : null,
       t === 'joystick' || t === 'zoom' ? ptzSection(w) : null,
       ...(t === 'button' ? buttonFunction(w) : []),
@@ -778,32 +807,30 @@ function widgetInspector(w) {
       ...(t === 'track' || t === 'trackbtns' ? trackSection(w) : []),
     ],
     feedback: [t === 'button' || t === 'fader' || t === 'dial' || t === 'ndi' ? companionSection(w) : null, rulesSection(w)],
-    layout: [layoutSection(w)],
   };
   for (const k in tabs) tabs[k] = tabs[k].filter(Boolean);
+  // a widget that's only its label (Text, Image, Panel) has nothing under Function
   const avail = TABS.filter(([k]) => tabs[k].length);
-  let cur = sessionStorage.getItem('insp.tab') || 'look';
-  if (cur === 'content' || cur === 'style') cur = 'look'; // these two tabs were merged
-  if (!tabs[cur]?.length) cur = avail[0][0];
+  const cur = tabs[curTab].length ? curTab : avail[0][0];
 
-  const bar = h('div', { class: 'insp-tabs' });
-  const pane = h('div', { class: 'insp-pane' }, ...tabs[cur]);
+  const bar = h('div', { class: 'insp-tabs', role: 'tablist' });
+  const pane = h('div', { class: 'insp-pane', role: 'tabpanel' }, ...tabs[cur]);
   for (const [k, label, tip] of avail) {
     const badge = k === 'feedback' && (w.rules?.length || (w.companion?.mode && w.companion.mode !== 'off'))
-      ? h('span', { class: 'tab-dot' }) : k === 'function' && (w.actions?.length) ? h('span', { class: 'tab-count' }, String(w.actions.length)) : null;
-    bar.append(h('button', { class: k === cur ? 'active' : '', title: tip, onclick: () => { sessionStorage.setItem('insp.tab', k); render(); root.scrollTop = 0; } }, label, badge));
+      ? h('span', { class: 'tab-dot', title: 'In use' }) : null;
+    bar.append(h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === cur), 'data-tab': k, class: k === cur ? 'active' : '', title: tip, onclick: () => { curTab = k; render(); root.scrollTop = 0; } }, label, badge));
   }
-  // Expand all / Collapse all for this tab
-  const secs = () => [...pane.querySelectorAll(':scope > .insp-section, :scope > div > .insp-section')];
-  const all = (open) => {
-    const list = secs().filter((x) => x.classList.contains('open') !== open);
-    // a short ripple from top to bottom reads smoother than everything jumping at once
-    list.forEach((x, i) => setTimeout(() => x._setOpen?.(open), i * 45));
-  };
-  const tools = secs().length > 1 ? h('div', { class: 'insp-all' },
-    h('button', { title: 'Open every section on this tab', onclick: () => all(true) }, h('span', { class: 'material-icons' }, 'unfold_more'), 'Expand all'),
-    h('button', { title: 'Close every section on this tab', onclick: () => all(false) }, h('span', { class: 'material-icons' }, 'unfold_less'), 'Collapse all')) : null;
-  return h('div', {}, header, bar, tools, pane);
+  bar.addEventListener('keydown', (e) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!d) return;
+    e.preventDefault(); e.stopPropagation();
+    const i = avail.findIndex(([k]) => k === cur);
+    curTab = avail[(i + d + avail.length) % avail.length][0];
+    render();
+    root.querySelector('.insp-tabs .active')?.focus();
+  });
+  slidePill(bar, 'insp');
+  return h('div', {}, header, avail.length > 1 ? bar : null, pane);
 }
 
 // ---------------------------------------------------------------- shared slider with live value + reset
@@ -945,22 +972,6 @@ function imageSection(w) {
     body.splice(1, 0, field('Or a web address', url));
   }
   return section(isImg ? 'Image' : 'Background image', isImg || !!st.image, ...body);
-}
-
-// ---------------------------------------------------------------- Layout
-function layoutSection(w) {
-  const geo = (k, label) => { const i = number(w, k); i.dataset.geo = k; return h('label', { class: 'field' }, h('span', {}, label), i); };
-  const name = h('input', { value: w.name || '', placeholder: 'shown in the Layers list' });
-  name.addEventListener('input', () => edit(w, 'name', name.value.trim() || undefined));
-  const z = (where, label, tip) => h('button', { title: tip, onclick: () => zOrder(where) }, label);
-  return section('Layout', true,
-    h('div', { class: 'grid4' }, geo('x', 'X'), geo('y', 'Y'), geo('w', 'Width'), geo('h', 'Height')),
-    field('Layer name', name),
-    field('Stacking', h('div', { class: 'layers-tools', style: { marginBottom: 0 } },
-      z('front', '⤒ Front', 'Bring to front (⇧⌘])'), z('forward', '↑ Forward', 'One step forward (⌘])'),
-      z('backward', '↓ Back', 'One step back (⌘[)'), z('back', '⤓ Bottom', 'Send to back (⇧⌘[)'))),
-    check(w, 'locked', '🔒 Lock (canvas clicks go through it)', { rerender: true }),
-    check(w, 'hidden', '🚫 Hide in Operate mode', { rerender: true }));
 }
 
 // ---------------------------------------------------------------- icon field
@@ -1565,7 +1576,7 @@ function ndiSection(w) {
     field('Picture fit', seg(w, 'ndi.fit', [['contain', 'Fit (letterbox)'], ['cover', 'Fill (crop)'], ['fill', 'Stretch']])),
     check(w, 'ndi.showLabel', 'Show name on the video', { rerender: true, defTrue: true }),
     field('Name position', select(w, 'ndi.labelPos', [['bottom-left', 'Bottom left'], ['bottom-center', 'Bottom center'], ['bottom-right', 'Bottom right'], ['top-left', 'Top left'], ['top-center', 'Top center'], ['top-right', 'Top right']])),
-    h('div', { class: 'hint' }, 'Tip: for a tally border, open “Companion appearance & feedbacks” below and follow the Companion button that switches this camera.'));
+    h('div', { class: 'hint' }, 'Tip: for a tally border, open the Feedback tab and follow the Companion button that switches this camera.'));
 }
 
 // ---------------------------------------------------------------- Companion appearance / feedbacks
@@ -1618,7 +1629,7 @@ function companionSection(w) {
     }
     body.push(h('div', { class: 'hint' }, 'Variable rules below still apply on top of this.'));
   }
-  return section('Companion appearance & feedbacks', cm.mode && cm.mode !== 'off', ...body);
+  return section('Follow a Companion button', cm.mode && cm.mode !== 'off', ...body);
 }
 
 // ---------------------------------------------------------------- fader / dial
@@ -1955,7 +1966,7 @@ function styleSection(w) {
   body.push(field('Border colour / width', color(w, 'style.border'), number(w, 'style.borderWidth', { min: 0, max: 30 })));
   body.push(check(w, 'style.shadow', 'Drop shadow'));
   body.push(slider(w, 'style.opacity', 'Whole widget opacity', 0.1, 1, 0.05, 1));
-  return section('Widget Style', false, ...body);
+  return section('Colours and shape', false, ...body);
 }
 
 // ---------------------------------------------------------------- rules

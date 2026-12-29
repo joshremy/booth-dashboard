@@ -13,62 +13,53 @@
 <link rel="icon" href="/icon.svg?v=2" type="image/svg+xml">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/editor.css">
 </head>
 <body class="mode-operate">
 <div id="app">
   <!-- Editor toolbar (edit mode only) -->
   <header id="toolbar">
-    <div class="tb-scroll" id="tb-scroll">
-    <div class="tb-group">
-      <span class="brand">Booth&nbsp;Dashboard</span>
-    </div>
-    <div class="tb-group" id="add-tools">
-      <button id="btn-from-companion" class="tb-companion" title="Add buttons from Companion: search its pages, then tap or drag a button onto the canvas"><svg class="cmp-logo" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4.4" cy="12" r="2.9" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9.5C7.9 6.3 10.3 4.9 14.3 4.9"/><path d="M7.2 11C9.1 9.9 11.2 9.6 14.3 9.6"/><path d="M7.2 13C9.1 14.1 11.2 14.4 14.3 14.4"/><path d="M6 14.5C7.9 17.7 10.3 19.1 14.3 19.1"/></g><g fill="currentColor"><path d="M13.9 3.2 16.7 4.9 13.9 6.6Z"/><path d="M13.9 7.9 16.7 9.6 13.9 11.3Z"/><path d="M13.9 12.7 16.7 14.4 13.9 16.1Z"/><path d="M13.9 17.4 16.7 19.1 13.9 20.8Z"/><circle cx="20.1" cy="4.9" r="2"/><circle cx="20.1" cy="9.6" r="2"/><circle cx="20.1" cy="14.4" r="2"/><circle cx="20.1" cy="19.1" r="2"/></g></svg>Companion<span class="material-icons tb-caret">arrow_drop_down</span></button>
+    <div class="tb-group tb-left">
+      <span class="brand"><img src="/icon.svg?v=2" alt="" width="26" height="26"><span>Booth Dashboard</span></span>
       <span class="tb-divider"></span>
-      <button data-add="button" title="Add button"><span class="material-icons">smart_button</span>Button</button>
-      <button data-add="fader" title="Add fader"><span class="material-icons">tune</span>Fader</button>
-      <button data-add="strip" title="Add channel strip: fader, meter, mute and solo"><span class="material-icons">view_week</span>Strip</button>
-      <button data-add="dial" title="Add dial"><span class="material-icons">speed</span>Dial</button>
-      <button data-add="switch" title="Add a switch: two sides, each with its own actions, showing the side a Companion variable says"><span class="material-icons">toggle_on</span>Switch</button>
-      <button data-add="meter" title="Add meter driven by a variable"><span class="material-icons">equalizer</span>Meter</button>
-      <button data-add="web" title="Add a webpage (stage display, Planning Center, a device's web page…)"><span class="material-icons">language</span>Webpage</button>
-      <button data-add="ndi" title="Add NDI video monitor"><span class="material-icons">videocam</span>NDI</button>
-      <button id="btn-camera-tools" class="tb-menu" title="Add PTZ camera controls: joystick, pan / tilt sliders, zoom and focus"><span class="material-icons">control_camera</span>Camera<span class="material-icons tb-caret">arrow_drop_down</span></button>
-      <button id="btn-tools" class="tb-menu" title="Add text, panels, images and booth tools: status board, checklist, notes"><span class="material-icons">handyman</span>Tools<span class="material-icons tb-caret">arrow_drop_down</span></button>
+      <button id="btn-undo" class="icon-btn" title="Undo (⌘Z)" aria-label="Undo"><span class="material-icons">undo</span></button>
+      <button id="btn-redo" class="icon-btn" title="Redo (⇧⌘Z)" aria-label="Redo"><span class="material-icons">redo</span></button>
+      <button id="btn-view" class="ib ghost" title="View: snapping, guides and the iPad's status bar" aria-haspopup="menu"><span class="material-icons">visibility</span><span class="tb-label">View</span><span class="material-icons tb-caret">expand_more</span></button>
     </div>
-    <div class="tb-group">
-      <button id="btn-undo" class="icon-btn" title="Undo (⌘Z)"><span class="material-icons">undo</span></button>
-      <button id="btn-redo" class="icon-btn" title="Redo (⇧⌘Z)"><span class="material-icons">redo</span></button>
-      <label class="tb-check" title="Snap widgets to the grid"><input type="checkbox" id="chk-snap"> <span class="tb-label">Snap</span></label>
-      <label class="tb-check" title="Guides: while moving or resizing, widgets snap to the canvas's edges, middle, thirds and quarters, and line up with other widgets (hold Option/Alt to move freely)"><input type="checkbox" id="chk-guides"> <span class="tb-label">Guides</span></label>
-      <label class="tb-check" title="Status bar: show where the iPad's time, date, Wi-Fi and battery sit over the dashboard (measured on the iPad in Operate mode), so you can keep widgets clear of it"><input type="checkbox" id="chk-statusbar"> <span class="tb-label">Status bar</span></label>
-    </div>
-    </div>
+    <button id="btn-search" class="tb-search" title="Find any widget, page, setting or command (⌘K)"><span class="material-icons">search</span><span class="tb-label">Search everything</span><kbd>⌘K</kbd></button>
     <div class="tb-group tb-pinned">
-      <span id="save-state" class="muted"></span>
-      <span class="status-dot" id="status-dot" title="Companion connection"></span>
+      <span id="save-state" class="muted" role="status"></span>
+      <button id="btn-status" class="tb-status" title="Companion connection"><span class="status-dot" id="status-dot"></span><span class="tb-label" id="status-label">Companion</span></button>
       <span class="tb-divider"></span>
-      <button id="btn-automation" class="ib" title="Automation: on a schedule, switch pages, show messages or lock screens"><span class="material-icons">schedule</span><span class="tb-label">Automation</span></button>
-      <button id="btn-screens" class="ib" title="Screens: every connected device and a live preview of the page each one is showing"><span class="material-icons">devices</span><span class="tb-label">Screens</span><span class="tb-count" id="screens-count" hidden></span></button>
-      <button id="btn-settings" class="ib" title="Settings (⌘,): Companion, canvas, styles, screens, inactivity screen, lock &amp; PINs, NDI, backup"><span class="material-icons">settings</span><span class="tb-label">Settings</span></button>
-      <span class="tb-divider"></span>
+      <button id="btn-automation" class="ib ghost" title="Automation: on a schedule, switch pages, show messages or lock screens"><span class="material-icons">schedule</span><span class="tb-label">Automation</span></button>
+      <button id="btn-screens" class="ib ghost" title="Screens: every connected device and a live preview of the page each one is showing"><span class="material-icons">devices</span><span class="tb-label">Screens</span><span class="tb-count" id="screens-count" hidden></span></button>
+      <button id="btn-settings" class="ib ghost" title="Settings (⌘,)"><span class="material-icons">settings</span><span class="tb-label">Settings</span></button>
       <button id="btn-operate" class="primary ib" title="Switch to Operate mode (⌘E)"><span class="material-icons">play_arrow</span><span class="tb-label">Operate</span></button>
     </div>
   </header>
 
   <main id="workspace">
+    <!-- Left: things to bring in or look up. Right: whatever is selected. -->
+    <nav id="rail" aria-label="Panels">
+      <button data-left="add" title="Add widgets"><span class="material-icons">add_box</span><span>Add</span></button>
+      <button data-left="companion" title="Add buttons straight from Companion"><span class="material-icons">grid_view</span><span>Companion</span></button>
+      <button data-left="layers" title="Every widget on this page"><span class="material-icons">layers</span><span>Layers</span></button>
+      <button data-left="variables" title="Companion's variables and their live values"><span class="material-icons">data_object</span><span>Variables</span></button>
+    </nav>
+    <aside id="leftbar" class="hidden">
+      <div class="side-head"><b id="left-title"></b><button id="left-close" class="icon-btn" title="Close this panel" aria-label="Close this panel"><span class="material-icons">keyboard_double_arrow_left</span></button></div>
+      <div class="side-panel hidden" id="side-add"></div>
+      <div class="side-panel hidden" id="side-companion"></div>
+      <div class="side-panel hidden" id="side-layers"></div>
+      <div class="side-panel hidden" id="side-variables"></div>
+    </aside>
     <div id="stage">
       <div id="canvas"></div>
+      <div id="start-here" class="hidden"></div>
     </div>
     <aside id="sidebar">
-      <nav class="side-tabs">
-        <button data-side="inspector" class="active">Properties</button>
-        <button data-side="variables">Variables</button>
-        <button data-side="layers">Layers</button>
-      </nav>
       <div class="side-panel" id="side-inspector"></div>
-      <div class="side-panel hidden" id="side-variables"></div>
-      <div class="side-panel hidden" id="side-layers"></div>
+      <div id="side-foot" class="hidden"></div>
     </aside>
   </main>
 
@@ -140,7 +131,7 @@
 </div>
 
 <div id="modal-root"></div>
-<div id="toasts"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

@@ -73,3 +73,15 @@ The build tools bring in further packages; their licenses are listed in `compani
 ## Bitfocus Companion
 
 No code was copied from Bitfocus Companion. Booth Dashboard talks to Companion as a separate program: over its HTTP API (`server.js`), its Satellite API (`satellite.js`), and the web socket its own web interface uses to list variables (`companion-catalog.js`, read-only). The Companion module in `companion-module/` is original code written against Bitfocus's `@companion-module/base` library (MIT, listed above). Bitfocus Companion is © Bitfocus AS; "Companion" and "Bitfocus" are used only to describe what this works with.
+
+## Design references
+
+The editor's look and behaviour follow patterns from these projects. None of their code is included. `docs/DESIGN.md` says what each is used for.
+
+- shadcn/ui — https://github.com/shadcn-ui/ui (MIT)
+- Base UI — https://github.com/mui/base-ui (MIT)
+- Sonner — https://github.com/emilkowalski/sonner (MIT)
+- cmdk — https://github.com/dip/cmdk (MIT)
+- NumberFlow — https://github.com/barvian/number-flow (MIT)
+- BoardUI — https://github.com/BoardUI/boardui (MIT)
+- Animate UI — https://github.com/imskyleen/animate-ui (MIT with Commons Clause; ideas only)

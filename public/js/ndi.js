@@ -382,7 +382,7 @@ function overlay(el) {
   if (!msg) return;
   const req = el._ndiReq;
   let text = '';
-  if (!req || !req.source) text = 'Choose an NDI source in Properties';
+  if (!req || !req.source) text = 'Choose an NDI source under Function';
   else {
     const key = idToKey.get(req.id);
     const st = key && status.get(key);
