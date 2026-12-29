@@ -5,7 +5,7 @@ import http from 'node:http'
 // This module's version, sent with every request so Booth Dashboard (Settings → Companion) can tell
 // whether Companion has the latest module. Keep it the same as package.json and companion/manifest.json
 // (mac/package.sh stops if they differ).
-export const MODULE_VERSION = '1.3.0'
+export const MODULE_VERSION = '1.3.1'
 
 export class DashboardClient {
 	/**
