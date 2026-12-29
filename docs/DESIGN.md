@@ -9,7 +9,7 @@ How Booth Dashboard's editor looks and behaves, and where its ideas come from. R
 | **Left rail** (Add, Companion, Layers, Variables) | Things to bring in or look up. One panel at a time; it floats over the canvas on screens up to 1250 px wide. |
 | **Right panel** | Only what's selected: the widget, several widgets, or the page. Nothing else. |
 | Right panel tabs | **Function → Appearance → Feedback**, one row, never tabs inside tabs. Picking a widget always opens Function. |
-| Right panel footer | Position, size, stacking, lock and hide. Always in view. |
+| Right panel footer | Position, size, stacking, lock and hide, under its own heading in the canvas's darker shade, so it never reads as one of the widget's settings. Always in view. |
 | **Toolbar** | Undo, View, search, Companion status, Automation, Screens, Settings, Operate. No widget buttons. |
 | **Settings** | Anything that applies to the whole dashboard. **Style** is first: people choose it once, there. |
 | **⌘K** | Everything. A new widget goes in `ADD_GROUPS` (`addpanel.js`), a new setting in `TOPICS` with search words (`settings.js`), a new command in `paletteItems()` (`main.js`). |
@@ -21,7 +21,7 @@ Styling one widget or page differently stays possible but quiet: the last, folde
 - Tokens are at the top of `public/editor.css`, under `body.mode-edit`. Use them (`--panel`, `--card`, `--field`, `--line`, `--muted`, `--accent`, `--r-s/m/l`, `--ctl`, `--ring`, `--pop`), not new colors or sizes.
 - `editor.css` is for Edit mode. Never restyle anything inside `#canvas` there: widgets must look exactly as they do in Operate mode. Widgets, skins and Operate mode live in `app.css`.
 - One accent color, for the current thing and the main action. One primary button per window.
-- Hairlines between sections, not boxes inside boxes. Sentence case. No all-caps labels.
+- In the right panel each section is its own block with a filled heading bar (an optional part that's off is a dashed outline). Elsewhere, hairlines between sections. Never boxes inside boxes inside boxes. Sentence case. No all-caps labels.
 - Icons are Material Icons, with a `title` and an `aria-label` when there's no text beside them.
 - On / off settings are switches (any checkbox in the editor becomes one). Two to five choices are a `.seg`.
 - Everything has a visible focus ring, works from the keyboard and closes with Esc. `modal()` handles this for windows.

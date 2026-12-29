@@ -334,7 +334,7 @@ body.mode-edit .cmdk .cmdk-input input { border: 0 !important; background: none 
 
 /* ---------------------------------------------------------------- smaller screens: the left panel floats over the canvas */
 @media (max-width: 1250px) {
-  body.mode-edit { --sidebar-w: 300px; }
+  body.mode-edit { --sidebar-w: 320px; }
   #workspace { position: relative; }
   #rail { width: 74px; padding: 8px 4px; } #rail button { font-size: 10.5px; }
   #leftbar { position: absolute; left: 64px; top: 0; bottom: 0; z-index: 40; box-shadow: 18px 0 40px rgba(0, 0, 0, .45); max-width: calc(100% - 64px); }
@@ -435,3 +435,29 @@ body.mode-edit .cmdk .cmdk-input input { border: 0 !important; background: none 
 #sidebar .action-card .loc-preview button { padding-inline: 8px; }
 #sidebar .action-card .loc-preview .icon-btn { width: 26px; padding: 0; }
 #sidebar .loc-info .loc-where { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.25; overflow-wrap: anywhere; }
+
+/* ------------------------------------------------ each section is its own block, with a filled heading bar */
+body.mode-edit { --sec-head: #212734; --sec-head-hover: #293040; }
+#sidebar div.insp-section, #sidebar .insp-pane > div.insp-section:first-child, #sidebar .insp-pane > .insp-lead + div.insp-section,
+#sidebar .insp-pane > .insp-lead + div:not(.insp-section) > div.insp-section:first-child, .insp-group + div.insp-section {
+  margin: 0 -6px 8px; border: 1px solid var(--line) !important; border-radius: var(--r-m); background: var(--card); }
+#sidebar .insp-section-head { padding: 10px 11px; border-radius: 8px; background: var(--sec-head); }
+#sidebar .insp-section:not(.is-off) > .insp-section-head:hover { background: var(--sec-head-hover); }
+#sidebar div.insp-section.open { border-color: var(--line-2) !important; }
+#sidebar div.insp-section.open > .insp-section-head { border-radius: 8px 8px 0 0; box-shadow: 0 1px 0 var(--line-2); }
+#sidebar div.insp-section.is-off { background: none; border-style: dashed !important; }
+#sidebar .is-off > .insp-section-head { background: none; }
+#sidebar .insp-collapse > .insp-body { padding: 0 11px; }
+#sidebar div.insp-section.open > .insp-collapse > .insp-body { padding: 13px 11px 14px; }
+#sidebar div.insp-section.open .insp-chev { color: var(--text); }
+.insp-group { margin: 0 -6px; padding: 12px 4px 7px; border-top: 0; font-weight: 600; }
+.insp-lead { padding-bottom: 14px; }
+/* where the widget sits on the canvas: a separate block in the canvas's own darker shade */
+#side-foot { position: relative; z-index: 7; padding: 9px 14px 8px; gap: 7px; background: var(--bg); border-top: 2px solid var(--line-2); box-shadow: 0 -12px 22px rgba(0, 0, 0, .45); }
+.foot-head, .foot-order { display: flex; align-items: center; gap: 2px; margin-right: -5px; }
+.foot-head b { font-size: 13px; font-weight: 650; }
+.foot-head .foot-ico { font-size: 17px; margin-right: 6px; color: var(--muted); }
+.foot-order > span:first-child { font-size: 12.5px; color: var(--muted); }
+#side-foot .grow { flex: 1; }
+#side-foot .icon-btn { width: 30px; height: 28px; min-height: 28px; }
+#sidebar .insp-section .seg button { padding-inline: 6px; }

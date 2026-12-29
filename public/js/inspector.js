@@ -495,13 +495,15 @@ function renderFoot(w) {
   const geo = (k, label, name) => { const i = number(w, k); i.dataset.geo = k; i.setAttribute('aria-label', name); return h('label', { class: 'geo', title: name }, h('span', {}, label), i); };
   const z = (where, icon, tip) => h('button', { type: 'button', class: 'icon-btn', title: tip, 'aria-label': tip, onclick: () => zOrder(where) }, h('span', { class: 'material-icons' }, icon));
   const flip = (key, on, off, tipOn, tipOff) => h('button', { type: 'button', class: 'icon-btn' + (w[key] ? ' on' : ''), title: w[key] ? tipOn : tipOff, 'aria-label': w[key] ? tipOn : tipOff, 'aria-pressed': String(!!w[key]), onclick: () => { edit(w, key, w[key] ? undefined : true); render(); } }, h('span', { class: 'material-icons' }, w[key] ? on : off));
+  // its own block, headed and set apart: this is about the canvas, not what the widget does
   foot.replaceChildren(
-    h('div', { class: 'geo-row' }, geo('x', 'X', 'Distance from the left'), geo('y', 'Y', 'Distance from the top'), geo('w', 'W', 'Width'), geo('h', 'H', 'Height')),
-    h('div', { class: 'foot-tools' },
-      z('front', 'flip_to_front', 'Bring to front (⇧⌘])'), z('forward', 'arrow_upward', 'One step forward (⌘])'), z('backward', 'arrow_downward', 'One step back (⌘[)'), z('back', 'flip_to_back', 'Send to back (⇧⌘[)'),
-      h('span', { class: 'grow' }),
+    h('div', { class: 'foot-head' },
+      h('span', { class: 'material-icons foot-ico' }, 'open_with'), h('b', {}, 'Position and size'), h('span', { class: 'grow' }),
       flip('locked', 'lock', 'lock_open', 'Locked: clicks on the canvas go through it. Click to unlock', 'Lock, so clicks on the canvas go through it'),
-      flip('hidden', 'visibility_off', 'visibility', 'Hidden in Operate mode. Click to show', 'Hide in Operate mode')));
+      flip('hidden', 'visibility_off', 'visibility', 'Hidden in Operate mode. Click to show', 'Hide in Operate mode')),
+    h('div', { class: 'geo-row' }, geo('x', 'X', 'Distance from the left'), geo('y', 'Y', 'Distance from the top'), geo('w', 'W', 'Width'), geo('h', 'H', 'Height')),
+    h('div', { class: 'foot-order' }, h('span', {}, 'Stacking order'), h('span', { class: 'grow' }),
+      z('front', 'flip_to_front', 'Bring to front (⇧⌘])'), z('forward', 'arrow_upward', 'One step forward (⌘])'), z('backward', 'arrow_downward', 'One step back (⌘[)'), z('back', 'flip_to_back', 'Send to back (⇧⌘[)')));
 }
 
 /** Called on variable updates — refresh the live values / rule badges without rebuilding. */
@@ -824,7 +826,7 @@ function multiInspector(sel) {
     section('Colors', true,
       quickStyle(sel, 'style.bg', 'Background'),
       quickStyle(sel, 'style.fg', 'Text')),
-    skinSection(sel, 'A different style for these'),
+    skinSection(sel, 'Their own style'),
   );
 }
 function quickStyle(sel, path, label) {
@@ -868,7 +870,7 @@ function widgetInspector(w) {
       t === 'button' ? iconSection(w) : null,
       styleSection(w),
       t !== 'image' ? imageSection(w) : null,
-      skinSection([w], 'A different style for this one'),
+      skinSection([w], 'Its own style'),
     ],
     function: [
 LABEL_FIRST.includes(t) ? h('div', { class: 'insp-lead' },
@@ -2292,7 +2294,7 @@ function statusSection(w) {
   return h('div', {},
     section({ title: 'What it watches', note: () => `${c.items.length} item${c.items.length === 1 ? '' : 's'}` }, true, list,
       addBtn),
-    section({ title: 'Layout', note: () => (c.layout === 'list' ? 'List' : 'Tiles') }, false,
+    section({ title: 'Arrangement', note: () => (c.layout === 'list' ? 'List' : 'Tiles') }, false,
       field('Arrange', seg(w, 'status.layout', [['grid', 'Tiles'], ['list', 'List']], { rerender: true })),
       tileSizeControls(w),
       check(w, 'status.showSummary', 'Show the overall result in the title', { defTrue: true }),
