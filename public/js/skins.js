@@ -7,12 +7,13 @@
 import { S, mutate, findWidget, currentPage } from './state.js';
 import { DEFAULTS } from './widgets.js';
 
+// The order every style menu shows them in. Liquid Glass comes first: it's what new dashboards start with.
 export const SKINS = [
+  ['glass', 'Liquid Glass', 'After Apple’s Liquid Glass: glass that blurs and brightens whatever is behind it, catches light on its rim, bends light at its edges, and lights up from your fingertip when pressed.'],
   ['simple', 'Simple', 'The standard clean, dark look.'],
   ['analog', 'Analog', 'A vintage mixing console: brushed metal, black fader caps, cream keycaps and amber lights.'],
   ['neon', 'Neon', 'Dark glass with glowing cyan and magenta outlines.'],
   ['light', 'Studio Light', 'Bright, clean and flat: white keys on soft grey.'],
-  ['glass', 'Liquid Glass', 'After Apple’s Liquid Glass: glass that blurs and brightens whatever is behind it, catches light on its rim, bends light at its edges, and lights up from your fingertip when pressed.'],
 ];
 
 // style keys a preset owns (anything else — text size, icon, image, alignment… — is left alone)

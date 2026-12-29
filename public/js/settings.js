@@ -239,7 +239,7 @@ export function openSettings(topic = null, opts = {}) {
     },
 
     styles() {
-      const name = (k, g) => (SKINS.find((x) => x[0] === k) || SKINS[0])[1] + (k === 'glass' ? ` (${g === 'clear' ? 'Clear' : 'Regular'})` : '');
+      const name = (k, g) => (SKINS.find((x) => x[0] === k) || SKINS.find((x) => x[0] === 'simple'))[1] + (k === 'glass' ? ` (${g === 'clear' ? 'Clear' : 'Regular'})` : '');
       const badge = (t) => h('span', { class: 'set-badge' }, t);
       return [
         group(null, h('h3', {}, 'Style for new widgets ', badge(name(newWidgetSkin(), newWidgetGlass()))), newWidgetStylePicker(renderPane)),
@@ -293,7 +293,7 @@ export function openSettings(topic = null, opts = {}) {
             h('button', { class: 'set-link', type: 'button', onclick: () => show('idle') }, icon('bedtime'), h('span', {}, h('b', {}, 'Inactivity screen'), h('small', {}, idle.on ? `On: dims after ${timeLabel(idle.after)}` : 'Off'))),
             h('button', { class: 'set-link', type: 'button', onclick: () => show('lock') }, icon('lock'), h('span', {}, h('b', {}, 'Lock screen'), h('small', {}, 'How a locked screen looks'))),
             h('button', { class: 'set-link', type: 'button', onclick: () => show('pins') }, icon('password'), h('span', {}, h('b', {}, 'PINs'), h('small', {}, (S.locks.pinLength || 0) > 0 ? 'A lock PIN is set' : 'No lock PIN yet'))),
-            h('button', { class: 'set-link', type: 'button', onclick: () => show('styles') }, icon('palette'), h('span', {}, h('b', {}, 'Menus & pop-ups style'), h('small', {}, (SKINS.find((x) => x[0] === menuSkin()) || SKINS[0])[1]))))),
+            h('button', { class: 'set-link', type: 'button', onclick: () => show('styles') }, icon('palette'), h('span', {}, h('b', {}, 'Menus & pop-ups style'), h('small', {}, (SKINS.find((x) => x[0] === menuSkin()) || SKINS.find((x) => x[0] === 'simple'))[1]))))),
       ];
     },
 
@@ -426,7 +426,7 @@ export function openSettings(topic = null, opts = {}) {
       const timer = setInterval(() => view?.tick(), 5000);
       cleanup.push(() => clearInterval(timer));
       const n = S.locks.pinLength || 0;
-      const skinName = (SKINS.find((x) => x[0] === menuSkin()) || SKINS[0])[1] + (menuSkin() === 'glass' ? ` (${menuGlass() === 'clear' ? 'Clear' : 'Regular'})` : '');
+      const skinName = (SKINS.find((x) => x[0] === menuSkin()) || SKINS.find((x) => x[0] === 'simple'))[1] + (menuSkin() === 'glass' ? ` (${menuGlass() === 'clear' ? 'Clear' : 'Regular'})` : '');
       const left = h('div', { class: 'idd-left', style: { width: W + 'px' } }, box,
         h('button', { type: 'button', class: 'ib idd-try', onclick: () => previewLockScreen(menuSkinClasses(), { ...d }) }, icon('fullscreen'), 'Preview full screen'),
         hint(`It wears your Menus & pop-ups style (${skinName}). `, goto('styles', 'Change it in Styles')));

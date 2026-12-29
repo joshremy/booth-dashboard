@@ -162,7 +162,7 @@ Handy URLs:
 
 Tick **Link the buttons to Companion page N** to wire the template's buttons to that Companion page in reading order and give them its names. You can also make them mirror the Companion look. The Button Grid maps row and column exactly.
 
-**Widget style:** under the layouts, choose the skin the new page's widgets come in: Simple, Analog, Neon, Studio Light or Liquid Glass (with Regular or Clear glass), or **As designed** to keep each widget exactly as the layout or preset has it. It starts on your **Style for new widgets** choice (see Widget style skins). Widgets already in the chosen style keep their own colours, so the layouts' green, red and blue buttons stay that way in Simple, while picking Simple for the Home screen turns its glass into the Simple look. It applies to your own presets too, and isn't shown for a Blank page.
+**Widget style:** under the layouts, choose the skin the new page's widgets come in: Liquid Glass (with Regular or Clear glass), Simple, Analog, Neon or Studio Light, or **As designed** to keep each widget exactly as the layout or preset has it. It starts on your **Style for new widgets** choice (see Widget style skins). Widgets already in the chosen style keep their own colours, so the layouts' green, red and blue buttons stay that way in Simple, while picking Simple for the Home screen turns its glass into the Simple look. It applies to your own presets too, and isn't shown for a Blank page.
 
 ### Your own presets
 
@@ -261,15 +261,15 @@ Shapes: square, rounded (adjustable radius), pill, circle, hexagon, octagon, dia
 
 Every widget's **Appearance** tab starts with **Widget Style Skin**: one tap restyles it to a matching look. **Widget Style** (colours, shape, border and so on) sits right below it for fine-tuning.
 
-- **Simple** — the standard clean, dark look.
-- **Analog** — a vintage mixing console: brushed-metal panels, cream keycaps, black ridged fader caps with a white line, knurled knobs with a printed scale, LED-segment meters, amber clocks and channel names on console tape.
-- **Neon** — dark glass with glowing cyan and magenta outlines, glowing faders and LED meters.
-- **Studio Light** — bright and flat: white keys on soft grey.
 - **Liquid Glass** — modelled on Apple's Liquid Glass. The glass has no colour of its own: it blurs, brightens and enriches whatever is behind it (the page background, a picture, other widgets), so the page shows through and tints it. A hairline of light wraps its rim, brightest at the top-left and bottom-right corners (in the widget's border colour, so a coloured border gives a coloured rim); its edge bends light inward with a faint cool/warm split; it floats on a soft shadow. Touching a button makes the glass flex (it grows a little and springs back) and light up from your fingertip. Fader knobs are white capsules that turn into a clear glass lens while you drag them, and switch knobs do the same while pressed; knobs are glass beads.
   - **Glass: Regular / Clear** (Properties → Widget Style Skin, shown when Liquid Glass is chosen): **Regular** (the default) is frosted, so text stays easy to read over anything. **Clear** is barely frosted, for widgets over a picture, video or a lively background; keep its text bold and bright. Big panels get thicker glass, as Apple does for large surfaces.
   - It starts with **no background fill**; choose Solid or Gradient in Widget Style to tint the glass, the way Apple tints a prominent button (keep the colour see-through). Text widgets stay plain text, not glass.
   - It follows the iPad's accessibility settings: **Increase Contrast** gives the glass a dark backing and a crisp white edge, and **Reduce Motion** turns off the flex and the wobble. (**Reduce Transparency** makes it nearly solid on browsers that report that setting; Safari currently doesn't.)
   - Like Apple's, it's meant for controls on top of a background: it looks best over a colourful or moving page background, and works best when glass widgets don't sit on top of each other.
+- **Simple** — the standard clean, dark look.
+- **Analog** — a vintage mixing console: brushed-metal panels, cream keycaps, black ridged fader caps with a white line, knurled knobs with a printed scale, LED-segment meters, amber clocks and channel names on console tape.
+- **Neon** — dark glass with glowing cyan and magenta outlines, glowing faders and LED meters.
+- **Studio Light** — bright and flat: white keys on soft grey.
 
 A preset sets the widget's colours, shape, border and typeface (its text, icon and picture stay), plus the extra details colours can't (fader caps, knob scales, LED segments, glows). Everything can still be fine-tuned in **Widget Style** below it. Choosing **Simple** puts a widget back to the standard look exactly.
 
@@ -281,10 +281,10 @@ A preset sets the widget's colours, shape, border and typeface (its text, icon a
 
 **Menus & pop-ups style:** Operate mode's own controls can wear a skin too: the ☰ and home buttons, the ☰ menu, the page tabs, the “Are you sure?” and option pop-ups, the lock screen and its number pad, the lock PIN pop-up, messages from Companion or Automation, notices and the “not connected” banner. Open **Settings → Styles** (the heading shows the current choice) and pick one under **Menus & pop-ups style**; for Liquid Glass, also pick Regular or Clear. **Simple** is the standard look.
 
+- **Liquid Glass**: frosted glass that the page shows through, capsule buttons that flex when touched, and a lock screen like an iPad's. **Clear** glass is barely frosted, with a darker dimming layer behind pop-ups so their text stays readable. It follows the iPad's Increase Contrast and Reduce Motion settings, and turns solid where the browser reports Reduce Transparency.
 - **Analog**: screwed-on brushed-metal panels, cream keycaps with capital-letter legends, amber lamps for what's selected, an amber clock and LED dots on the lock screen.
 - **Neon**: dark panels with glowing cyan edges and magenta keys; the lock screen has a glowing clock over a faint grid.
 - **Studio Light**: white cards and keys on soft grey, blue for what's selected, and a bright frosted lock screen.
-- **Liquid Glass**: frosted glass that the page shows through, capsule buttons that flex when touched, and a lock screen like an iPad's. **Clear** glass is barely frosted, with a darker dimming layer behind pop-ups so their text stays readable. It follows the iPad's Increase Contrast and Reduce Motion settings, and turns solid where the browser reports Reduce Transparency.
 
 It's one setting for the whole dashboard, saved with it, and every screen in Operate mode picks up a change straight away, with no reload. Your widgets keep their own style. In Edit mode, the ☰ and home buttons previewed at the canvas's top-right corner show the style, and **Preview** opens a sample **Safety pop-up**, **Options** pop-up or **Lock screen** in it. The lock screen preview locks nothing: type any PIN, press Esc or tap **Close preview** to close it.
 

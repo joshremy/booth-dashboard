@@ -379,7 +379,7 @@ export function inactivityPanel({ width = 340 } = {}) {
   const holder = h('div', { class: ['id-holder', 'in-prev', ...menuSkinClasses()].join(' ') });
   box.append(holder);
   let view = null, timer = null;
-  const skinName = (SKINS.find(([k]) => k === menuSkin()) || SKINS[0])[1] + (menuSkin() === 'glass' ? ` (${menuGlass() === 'clear' ? 'Clear' : 'Regular'})` : '');
+  const skinName = (SKINS.find(([k]) => k === menuSkin()) || SKINS.find((x) => x[0] === 'simple'))[1] + (menuSkin() === 'glass' ? ` (${menuGlass() === 'clear' ? 'Clear' : 'Regular'})` : '');
   const drawView = () => {
     view = idleView(d, { mini: true });
     view.el.classList.add('show', 'instant');
